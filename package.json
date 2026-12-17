@@ -1,0 +1,23 @@
+{
+  "name": "cloudops-desk",
+  "version": "1.0.0",
+  "private": true,
+  "description": "CloudOps Desk - cloud incident and service management platform (MERN)",
+  "scripts": {
+    "install:all": "npm install && npm install --prefix server && npm install --prefix client",
+    "dev": "concurrently -n api,web -c blue,green \"npm run dev --prefix server\" \"npm run dev --prefix client\"",
+    "start": "npm start --prefix server",
+    "seed": "npm run seed --prefix server",
+    "build": "npm run build --prefix client",
+    "test": "npm test --prefix server && npm test --prefix client",
+    "test:server": "npm test --prefix server",
+    "test:client": "npm test --prefix client",
+    "lint": "npm run lint --prefix server && npm run lint --prefix client",
+    "e2e": "node e2e/workflow.cjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0",
+    "playwright": "^1.50.0"
+  },
+  "license": "MIT"
+}

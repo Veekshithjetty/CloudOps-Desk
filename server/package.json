@@ -8,8 +8,8 @@
     "start": "node src/server.js",
     "dev": "nodemon src/server.js",
     "seed": "node scripts/seed.js",
-    "test": "jest --runInBand --forceExit",
-    "test:coverage": "jest --runInBand --forceExit --coverage",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
     "lint": "eslint src tests scripts"
   },
   "license": "MIT",
@@ -21,14 +21,15 @@
     "express-rate-limit": "^8.7.6",
     "helmet": "^9.0.0",
     "jsonwebtoken": "^9.0.3",
-    "mongoose": "^8.24.15",
+    "mongoose": "^9.13.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@vitest/coverage-v8": "^5.1.2",
     "eslint": "^8.57.1",
-    "jest": "^30.5.2",
     "nodemon": "^3.1.14",
     "prettier": "^3.10.3",
-    "supertest": "^7.3.2"
+    "supertest": "^7.3.2",
+    "vitest": "^5.1.2"
   }
 }

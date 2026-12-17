@@ -22,10 +22,9 @@ const incidentSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-incidentSchema.pre('validate', function setDerived(next) {
+incidentSchema.pre('validate', function setDerived() {
   this.severityRank = severityRank(this.severity);
   this.priorityScore = priorityScore(this.severity, this.environment);
-  next();
 });
 
 incidentSchema.index({ status: 1, createdAt: -1 });
