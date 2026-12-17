@@ -45,6 +45,16 @@ async function login(page, email, password = 'Demo@12345') {
     await shot(page, '01-login');
   });
 
+  await step('clean dashboard screenshot (seed data only)', async () => {
+    const c = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+    const p = await c.newPage();
+    await login(p, 'admin@cloudops.demo');
+    await p.getByRole('img', { name: /last 14 days/ }).waitFor();
+    await p.waitForTimeout(500);
+    await shot(p, '03-dashboard', { fullPage: true });
+    await c.close();
+  });
+
   await step('invalid login shows an error', async () => {
     await page.getByLabel('Email').fill('admin@cloudops.demo');
     await page.getByLabel('Password').fill('WrongPassword1');
@@ -173,7 +183,6 @@ async function login(page, email, password = 'Demo@12345') {
   await step('admin: filtering, search, sorting and pagination', async () => {
     await login(page, 'admin@cloudops.demo');
     await page.waitForTimeout(900);
-    await shot(page, '03-dashboard', { fullPage: true });
     await page.getByRole('link', { name: 'All incidents' }).click();
     await page.waitForURL('**/incidents');
     await page.getByRole('table').first().waitFor();

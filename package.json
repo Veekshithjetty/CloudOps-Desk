@@ -16,8 +16,7 @@
     "e2e": "node e2e/workflow.cjs"
   },
   "devDependencies": {
-    "concurrently": "^9.0.0",
-    "playwright": "^1.50.0"
+    "concurrently": "^9.0.0"
   },
   "license": "MIT"
 }
