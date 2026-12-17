@@ -44,4 +44,11 @@ See README → *Known limitations*. Notable: client has no isolated tests for se
 `server/src/app.js` → `middleware/auth.js` → `models/Incident.js` + `utils/priority.js` → `services/incidentService.js` (transitions, permissions, activity) → `services/dashboardService.js` ($facet aggregation) → `client/src/context/AuthContext.jsx` + `services/api.js` → `hooks/useFetch.js` → `pages/IncidentList.jsx` → `pages/IncidentDetails.jsx`.
 
 ## Commits
-Recorded in git history on branch `claude/optimistic-johnson-mhm2ag` (`git log --oneline`).
+Branch `claude/optimistic-johnson-mhm2ag`:
+
+* `5795acd Initial commit`
+* `278e06a feat(server): Express/Mongoose API with auth, incidents, assignment, activity, dashboard, seed and tests`
+* `1d1acc7 feat(client): React/Tailwind frontend, Vitest suites, Playwright E2E workflow; move server tests to Vitest on Mongoose 9`
+* `0781256 docs: README, API docs, architecture, Postman collection, test plan, progress, Code0 templates; E2E screenshots`
+
+(plus this progress-file update)
