@@ -11,7 +11,7 @@ const activitySchema = new mongoose.Schema(
   { timestamps: { createdAt: true, updatedAt: false } }
 );
 
-activitySchema.index({ incident: 1, createdAt: 1 });
+activitySchema.index({ incident: 1, createdAt: 1, _id: 1 });
 
 activitySchema.set('toJSON', {
   transform(_doc, ret) {

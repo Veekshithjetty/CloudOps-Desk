@@ -91,3 +91,27 @@ test('assignedToMe counts only unresolved incidents assigned to the caller', asy
   expect((await stats(eng.token)).body.data.totals.assignedToMe).toBe(1);
   expect((await stats(admin.token)).body.data.totals.assignedToMe).toBe(0);
 });
+
+test('resolution metrics track status and resolution fields through resolve and reopen', async () => {
+  const eng = await h.makeUser();
+  const incident = await createIncident(eng.token);
+  const changeStatus = (status, resolutionNotes) =>
+    request(app)
+      .patch(`/api/incidents/${incident._id}/status`)
+      .set(auth(eng.token))
+      .send({ status, resolutionNotes });
+
+  await changeStatus('In Progress');
+  const resolved = await changeStatus('Resolved', 'Fixed and monitored the database connection pool.');
+  expect(resolved.status).toBe(200);
+  const afterResolve = (await stats(eng.token)).body.data;
+  expect(afterResolve.totals.resolved).toBe(1);
+  expect(afterResolve.averageResolution.resolvedCount).toBe(1);
+  expect(afterResolve.averageResolution.milliseconds).toEqual(expect.any(Number));
+
+  const reopened = await changeStatus('Open');
+  expect(reopened.body.data).toMatchObject({ status: 'Open', resolvedAt: null, resolutionNotes: '' });
+  const afterReopen = (await stats(eng.token)).body.data;
+  expect(afterReopen.totals.resolved).toBe(0);
+  expect(afterReopen.averageResolution).toEqual({ milliseconds: null, hours: null, resolvedCount: 0 });
+});

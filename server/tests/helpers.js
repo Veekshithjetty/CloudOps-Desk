@@ -12,11 +12,25 @@ const { signToken } = require('../src/middleware/auth');
 const app = createApp();
 const PASSWORD = 'Passw0rdTest';
 
+function assertTestDatabase() {
+  let database;
+  try {
+    database = decodeURIComponent(new URL(env.testMongoUri).pathname.slice(1));
+  } catch (_error) {
+    throw new Error('Tests require a valid test MongoDB URI');
+  }
+  if (!/(^|[_-])test$/i.test(database)) {
+    throw new Error('Tests may only use a MongoDB database name ending in _test or -test');
+  }
+}
+
 async function setupDb() {
+  assertTestDatabase();
   await connectDB(env.testMongoUri);
   await Promise.all([User, Incident, Activity].map((m) => m.syncIndexes()));
 }
 async function resetDb() {
+  assertTestDatabase();
   await Promise.all([User.deleteMany({}), Incident.deleteMany({}), Activity.deleteMany({}), Counter.deleteMany({})]);
 }
 async function teardownDb() {

@@ -1,4 +1,4 @@
-require('dotenv').config({ quiet: true });
+if (process.env.NODE_ENV !== 'test') require('dotenv').config({ quiet: true });
 
 const nodeEnv = process.env.NODE_ENV || 'development';
 const isProd = nodeEnv === 'production';

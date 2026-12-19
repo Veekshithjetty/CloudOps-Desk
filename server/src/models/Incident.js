@@ -25,15 +25,34 @@ const incidentSchema = new mongoose.Schema(
 incidentSchema.pre('validate', function setDerived() {
   this.severityRank = severityRank(this.severity);
   this.priorityScore = priorityScore(this.severity, this.environment);
+
+  if (this.status === 'Resolved') {
+    if (!this.resolutionNotes || this.resolutionNotes.trim().length < 10) {
+      this.invalidate('resolutionNotes', 'Resolved incidents require at least 10 characters of resolution notes');
+    }
+    if (!(this.resolvedAt instanceof Date) || Number.isNaN(this.resolvedAt.getTime())) {
+      this.invalidate('resolvedAt', 'Resolved incidents require a valid resolution timestamp');
+    }
+  } else {
+    if (this.resolutionNotes) {
+      this.invalidate('resolutionNotes', 'Only resolved incidents may have resolution notes');
+    }
+    if (this.resolvedAt != null) {
+      this.invalidate('resolvedAt', 'Only resolved incidents may have a resolution timestamp');
+    }
+  }
 });
 
-incidentSchema.index({ status: 1, createdAt: -1 });
-incidentSchema.index({ severity: 1, createdAt: -1 });
-incidentSchema.index({ environment: 1, createdAt: -1 });
+incidentSchema.index({ status: 1, createdAt: -1, _id: -1 });
+incidentSchema.index({ severity: 1, createdAt: -1, _id: -1 });
+incidentSchema.index({ environment: 1, createdAt: -1, _id: -1 });
 incidentSchema.index({ assignedTo: 1, status: 1 });
-incidentSchema.index({ priorityScore: -1, createdAt: -1 });
-incidentSchema.index({ severityRank: -1, createdAt: -1 });
-incidentSchema.index({ createdAt: -1 });
+incidentSchema.index({ priorityScore: -1, createdAt: 1, _id: 1 });
+incidentSchema.index({ severityRank: -1, createdAt: -1, _id: -1 });
+incidentSchema.index({ severityRank: 1, createdAt: -1, _id: -1 });
+incidentSchema.index({ createdAt: -1, _id: -1 });
+incidentSchema.index({ updatedAt: -1, _id: -1 });
+incidentSchema.index({ status: 1, resolvedAt: -1, _id: -1 });
 incidentSchema.index({ resolvedAt: -1 }, { sparse: true });
 
 incidentSchema.set('toJSON', {

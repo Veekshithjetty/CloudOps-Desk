@@ -16,6 +16,54 @@ beforeEach(async () => {
 afterAll(h.teardownDb);
 
 describe('create', () => {
+  test('model validation enforces resolution fields to match incident status', async () => {
+    const base = {
+      incidentId: 'INC-TEST',
+      title: 'Database connection pool exhausted',
+      description: 'Orders service cannot obtain database connections under load.',
+      service: 'orders-db',
+      environment: 'Production',
+      severity: 'High',
+      reporter: eng.user._id,
+    };
+
+    await expect(new Incident({ ...base, status: 'Resolved' }).validate()).rejects.toMatchObject({
+      errors: expect.objectContaining({
+        resolutionNotes: expect.anything(),
+        resolvedAt: expect.anything(),
+      }),
+    });
+    await expect(
+      new Incident({
+        ...base,
+        status: 'Resolved',
+        resolutionNotes: 'short',
+        resolvedAt: new Date(),
+      }).validate()
+    ).rejects.toMatchObject({ errors: expect.objectContaining({ resolutionNotes: expect.anything() }) });
+    await expect(
+      new Incident({
+        ...base,
+        resolutionNotes: 'Unexpected resolution note',
+      }).validate()
+    ).rejects.toMatchObject({ errors: expect.objectContaining({ resolutionNotes: expect.anything() }) });
+    await expect(
+      new Incident({
+        ...base,
+        resolvedAt: new Date(),
+      }).validate()
+    ).rejects.toMatchObject({ errors: expect.objectContaining({ resolvedAt: expect.anything() }) });
+
+    await expect(
+      new Incident({
+        ...base,
+        status: 'Resolved',
+        resolutionNotes: 'Verified fix and monitored recovery.',
+        resolvedAt: new Date(),
+      }).validate()
+    ).resolves.toBeUndefined();
+  });
+
   test('creates an incident with generated id, defaults and a created activity', async () => {
     const res = await request(app).post('/api/incidents').set(auth(eng.token)).send(validIncident());
     expect(res.status).toBe(201);
@@ -85,6 +133,37 @@ describe('read', () => {
     expect(list.body.meta).toMatchObject({ page: 1, total: 1, totalPages: 1 });
     const one = await request(app).get(`/api/incidents/${inc._id}`).set(auth(other.token));
     expect(one.body.data.incidentId).toBe(inc.incidentId);
+  });
+
+  test('incident listing uses _id as a deterministic tie-breaker', async () => {
+    const first = await createIncident(eng.token);
+    const second = await createIncident(eng.token);
+    const sameTime = new Date('2025-01-01T00:00:00.000Z');
+    await Incident.collection.updateMany({ _id: { $in: [first._id, second._id] } }, { $set: { createdAt: sameTime } });
+
+    const newest = await request(app).get('/api/incidents?sort=newest').set(auth(eng.token));
+    const oldest = await request(app).get('/api/incidents?sort=oldest').set(auth(eng.token));
+    expect(newest.body.data.map((incident) => incident._id)).toEqual([second._id, first._id]);
+    expect(oldest.body.data.map((incident) => incident._id)).toEqual([first._id, second._id]);
+  });
+
+  test('activity timeline uses _id as a deterministic tie-breaker', async () => {
+    const incident = await createIncident(eng.token);
+    await request(app)
+      .patch(`/api/incidents/${incident._id}/status`)
+      .set(auth(eng.token))
+      .send({ status: 'In Progress' });
+    await request(app)
+      .patch(`/api/incidents/${incident._id}`)
+      .set(auth(eng.token))
+      .send({ title: 'Updated database incident title' });
+    const sameTime = new Date('2025-01-01T00:00:00.000Z');
+    await Activity.collection.updateMany({ incident: incident._id }, { $set: { createdAt: sameTime } });
+
+    const timeline = await request(app).get(`/api/incidents/${incident._id}/activity`).set(auth(eng.token));
+    expect(timeline.body.data.map((activity) => activity._id)).toEqual(
+      timeline.body.data.map((activity) => activity._id).slice().sort()
+    );
   });
 
   test('returns 400 for an invalid identifier and 404 for a missing incident', async () => {

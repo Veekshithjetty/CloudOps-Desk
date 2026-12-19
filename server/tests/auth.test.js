@@ -26,7 +26,7 @@ describe('POST /api/auth/register', () => {
     await request(app).post('/api/auth/register').send(reg);
     const res = await request(app)
       .post('/api/auth/register')
-      .send({ ...reg, email: 'eng@example.com' });
+      .send({ ...reg, email: ' ENG@EXAMPLE.COM ' });
     expect(res.status).toBe(409);
     expect(res.body.success).toBe(false);
   });

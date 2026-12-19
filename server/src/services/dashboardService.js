@@ -66,8 +66,8 @@ async function getStats(user) {
   const avgMs = facets.resolution[0] ? facets.resolution[0].avgMs : null;
 
   const [recent, recentlyResolved, assignedToMe] = await Promise.all([
-    Incident.find().sort({ createdAt: -1 }).limit(5).populate(POPULATE),
-    Incident.find({ status: 'Resolved' }).sort({ resolvedAt: -1 }).limit(5).populate(POPULATE),
+    Incident.find().sort({ createdAt: -1, _id: -1 }).limit(5).populate(POPULATE),
+    Incident.find({ status: 'Resolved' }).sort({ resolvedAt: -1, _id: -1 }).limit(5).populate(POPULATE),
     Incident.countDocuments({ assignedTo: user._id, status: { $ne: 'Resolved' } }),
   ]);
 
