@@ -43,6 +43,8 @@ Indexes — `incidents`: `incidentId` (unique), `{status,createdAt}`, `{severity
 ## Deletion semantics
 Deleting an incident removes its activities. Deleting a *user* is not exposed by the API; if a user document were removed, references are tolerated (the UI shows "Deleted user"/"Unassigned") and the auth middleware rejects that user's tokens.
 
+Incident document saves use optimistic concurrency, so updates, assignment and status changes only apply to the version they read; stale writes return `409 CONCURRENT_MODIFICATION`. Deletion also matches the version it read, preventing a concurrent update from being silently deleted. Incident changes and activity-history writes remain separate operations to support standalone MongoDB: an activity-write failure can leave a committed incident change without its corresponding history, and a failure during activity cleanup can leave history for a deleted incident.
+
 ## Design decisions
 * **Status changes have their own endpoint** so transition and resolution rules live in one place and every change produces an activity record.
 * **Deterministic priority** stored as an indexed number → sortable in the database, explainable in the UI. No ML/LLM.

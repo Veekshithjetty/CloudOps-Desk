@@ -19,7 +19,7 @@ const incidentSchema = new mongoose.Schema(
     severityRank: { type: Number, index: false },
     priorityScore: { type: Number, index: false },
   },
-  { timestamps: true }
+  { timestamps: true, optimisticConcurrency: true }
 );
 
 incidentSchema.pre('validate', function setDerived() {

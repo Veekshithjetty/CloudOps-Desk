@@ -22,7 +22,11 @@ const SORTS = {
 };
 
 async function nextIncidentId() {
-  const counter = await Counter.findOneAndUpdate({ _id: 'incident' }, { $inc: { seq: 1 } }, { new: true, upsert: true });
+  const counter = await Counter.findOneAndUpdate(
+    { _id: 'incident' },
+    { $inc: { seq: 1 } },
+    { returnDocument: 'after', upsert: true }
+  );
   return `INC-${String(counter.seq).padStart(4, '0')}`;
 }
 
@@ -66,6 +70,20 @@ async function findOrFail(id) {
   const incident = await Incident.findById(id).populate(POPULATE);
   if (!incident) throw new AppError(404, 'Incident not found', 'INCIDENT_NOT_FOUND');
   return incident;
+}
+
+async function throwConflictOrNotFound(id) {
+  if (!(await Incident.exists({ _id: id }))) throw new AppError(404, 'Incident not found', 'INCIDENT_NOT_FOUND');
+  throw new AppError(409, 'Incident was modified by another request; reload and try again', 'CONCURRENT_MODIFICATION');
+}
+
+async function saveIncident(incident) {
+  try {
+    return await incident.save();
+  } catch (error) {
+    if (error.name !== 'VersionError') throw error;
+    await throwConflictOrNotFound(incident._id);
+  }
 }
 
 async function create(data, user) {
@@ -143,7 +161,7 @@ async function update(id, data, user) {
   }
   if (!severityChange && Object.keys(changes).length === 0) return incident;
 
-  await incident.save();
+  await saveIncident(incident);
   if (severityChange) await activities.record(incident._id, user._id, 'severity_changed', severityChange);
   if (Object.keys(changes).length) await activities.record(incident._id, user._id, 'updated', { changes });
   return findOrFail(incident._id);
@@ -180,7 +198,7 @@ async function changeStatus(id, { status, resolutionNotes }, user) {
     incident.resolvedAt = null;
   }
   incident.status = status;
-  await incident.save();
+  await saveIncident(incident);
 
   if (status === 'Resolved') {
     await activities.record(incident._id, user._id, 'resolved', { from, to: status, resolutionNotes });
@@ -199,7 +217,7 @@ async function assign(id, assigneeId, user) {
     throw new AppError(400, 'Incident is already assigned to this user', 'INVALID_OPERATION');
   }
   incident.assignedTo = assignee._id;
-  await incident.save();
+  await saveIncident(incident);
   await activities.record(incident._id, user._id, previous ? 'reassigned' : 'assigned', {
     from: previous ? brief(previous) : null,
     to: brief(assignee),
@@ -211,7 +229,8 @@ async function remove(id, user) {
   if (user.role !== 'admin') throw new AppError(403, 'Only admins can delete incidents', 'FORBIDDEN');
   const incident = await Incident.findById(id);
   if (!incident) throw new AppError(404, 'Incident not found', 'INCIDENT_NOT_FOUND');
-  await Incident.deleteOne({ _id: incident._id });
+  const result = await Incident.deleteOne({ _id: incident._id, __v: incident.__v });
+  if (result.deletedCount === 0) await throwConflictOrNotFound(incident._id);
   // Remove dependent history so no orphaned activity records remain.
   await Activity.deleteMany({ incident: incident._id });
 }

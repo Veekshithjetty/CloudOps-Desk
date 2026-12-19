@@ -1,4 +1,5 @@
 const h = require('./helpers');
+const vi = globalThis.vi;
 const Incident = require('../src/models/Incident');
 const Activity = require('../src/models/Activity');
 
@@ -152,6 +153,60 @@ describe('update', () => {
     expect(ok.status).toBe(200);
   });
 
+  test('unrelated engineer cannot modify, change status, assign, or delete an incident', async () => {
+    const inc = await createIncident(eng.token, { assignedTo: String(eng.user._id) });
+    const p = `/api/incidents/${inc._id}`;
+    const results = await Promise.all([
+      request(app).patch(p).set(auth(other.token)).send({ title: 'Unauthorized title change' }),
+      request(app).patch(`${p}/status`).set(auth(other.token)).send({ status: 'In Progress' }),
+      request(app).patch(`${p}/assign`).set(auth(other.token)).send({ assignedTo: String(other.user._id) }),
+      request(app).delete(p).set(auth(other.token)),
+    ]);
+
+    expect(results.map((result) => result.status)).toEqual([403, 403, 403, 403]);
+    expect(await Incident.findById(inc._id)).toMatchObject({
+      title: inc.title,
+      status: 'Open',
+      assignedTo: eng.user._id,
+    });
+    expect(await Activity.countDocuments({ incident: inc._id })).toBe(2);
+  });
+
+  test('concurrent generic updates reject the stale write instead of overwriting newer fields', async () => {
+    const inc = await createIncident(eng.token);
+    let arrivals = 0;
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const originalSave = Incident.prototype.save;
+    const saveSpy = vi.spyOn(Incident.prototype, 'save').mockImplementation(async function (...args) {
+      arrivals += 1;
+      if (arrivals === 2) release();
+      await gate;
+      return originalSave.apply(this, args);
+    });
+
+    try {
+      const results = await Promise.all([
+        request(app).patch(`/api/incidents/${inc._id}`).set(auth(eng.token)).send({ title: 'Updated incident title' }),
+        request(app)
+          .patch(`/api/incidents/${inc._id}`)
+          .set(auth(eng.token))
+          .send({ description: 'Updated description after review by the service team.' }),
+      ]);
+
+      expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+      expect(results.find((result) => result.status === 409).body.error.code).toBe('CONCURRENT_MODIFICATION');
+      const current = await Incident.findById(inc._id);
+      expect([inc.title, 'Updated incident title']).toContain(current.title);
+      expect([inc.description, 'Updated description after review by the service team.']).toContain(current.description);
+      expect(await Activity.countDocuments({ incident: inc._id, type: 'updated' })).toBe(1);
+    } finally {
+      saveSpy.mockRestore();
+    }
+  });
+
   test('resolution notes can only be edited on resolved incidents', async () => {
     const inc = await createIncident(eng.token);
     const res = await request(app)
@@ -263,6 +318,41 @@ describe('assignment', () => {
     ).toBe(200);
   });
 
+  test('concurrent engineer handover and admin assignment conflict on stale incident version', async () => {
+    const inc = await createIncident(eng.token, { assignedTo: String(eng.user._id) });
+    let arrivals = 0;
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const originalSave = Incident.prototype.save;
+    const saveSpy = vi.spyOn(Incident.prototype, 'save').mockImplementation(async function (...args) {
+      arrivals += 1;
+      if (arrivals === 2) release();
+      await gate;
+      return originalSave.apply(this, args);
+    });
+
+    try {
+      const results = await Promise.all([
+        request(app)
+          .patch(`/api/incidents/${inc._id}/assign`)
+          .set(auth(eng.token))
+          .send({ assignedTo: String(other.user._id) }),
+        request(app)
+          .patch(`/api/incidents/${inc._id}/assign`)
+          .set(auth(admin.token))
+          .send({ assignedTo: String(admin.user._id) }),
+      ]);
+
+      expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+      expect(results.find((result) => result.status === 409).body.error.code).toBe('CONCURRENT_MODIFICATION');
+      expect(await Activity.countDocuments({ incident: inc._id, type: 'reassigned' })).toBe(1);
+    } finally {
+      saveSpy.mockRestore();
+    }
+  });
+
   test('"my incidents" filter returns only incidents assigned to the caller', async () => {
     const a = await createIncident(eng.token);
     await createIncident(eng.token);
@@ -332,5 +422,83 @@ describe('status transitions and resolution', () => {
   test('unrelated engineers cannot change status', async () => {
     const inc = await createIncident(eng.token);
     expect((await status(inc._id, other.token, { status: 'In Progress' })).status).toBe(403);
+  });
+
+  test('conflicting concurrent status transitions reject the stale write', async () => {
+    const inc = await createIncident(eng.token);
+    await status(inc._id, eng.token, { status: 'In Progress' });
+    let arrivals = 0;
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const originalSave = Incident.prototype.save;
+    const saveSpy = vi.spyOn(Incident.prototype, 'save').mockImplementation(async function (...args) {
+      arrivals += 1;
+      if (arrivals === 2) release();
+      await gate;
+      return originalSave.apply(this, args);
+    });
+
+    try {
+      const results = await Promise.all([
+        status(inc._id, eng.token, {
+          status: 'Resolved',
+          resolutionNotes: 'Applied the connection pool fix.',
+        }),
+        status(inc._id, admin.token, { status: 'Open' }),
+      ]);
+
+      expect(results.map((result) => result.status).sort()).toEqual([200, 409]);
+      expect(results.find((result) => result.status === 409).body.error.code).toBe('CONCURRENT_MODIFICATION');
+      expect(await Activity.countDocuments({ incident: inc._id })).toBe(3);
+    } finally {
+      saveSpy.mockRestore();
+    }
+  });
+
+  test('delete and update racing on the same version cannot both succeed', async () => {
+    const inc = await createIncident(eng.token);
+    let arrivals = 0;
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    const waitForRace = async () => {
+      arrivals += 1;
+      if (arrivals === 2) release();
+      await gate;
+    };
+    const originalSave = Incident.prototype.save;
+    const originalDeleteOne = Incident.deleteOne;
+    const saveSpy = vi.spyOn(Incident.prototype, 'save').mockImplementation(async function (...args) {
+      await waitForRace();
+      return originalSave.apply(this, args);
+    });
+    const deleteSpy = vi.spyOn(Incident, 'deleteOne').mockImplementation(async function (...args) {
+      await waitForRace();
+      return originalDeleteOne.apply(this, args);
+    });
+
+    try {
+      const results = await Promise.all([
+        request(app).patch(`/api/incidents/${inc._id}`).set(auth(eng.token)).send({ title: 'Updated incident title' }),
+        request(app).delete(`/api/incidents/${inc._id}`).set(auth(admin.token)),
+      ]);
+
+      const successes = results.filter((result) => result.status === 200);
+      const conflicts = results.filter((result) => result.status !== 200);
+      expect(successes).toHaveLength(1);
+      expect(conflicts).toHaveLength(1);
+      expect([404, 409]).toContain(conflicts[0].status);
+      if (results[0].status === 200) {
+        expect(await Incident.exists({ _id: inc._id })).toBeTruthy();
+      } else {
+        expect(await Incident.exists({ _id: inc._id })).toBeFalsy();
+      }
+    } finally {
+      saveSpy.mockRestore();
+      deleteSpy.mockRestore();
+    }
   });
 });
