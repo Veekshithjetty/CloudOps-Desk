@@ -1,14 +1,14 @@
 # PROGRESS
 
-_Last updated: 2026-12-17 (autonomous development session)._
+_Last updated: 2026-12-19 (local verification after CodeZero improvements)._
 
-## Status: all functional requirements implemented and verified; Code0 activities pending (developer).
+## Status: Core application implemented; four CodeZero activities completed; final local automated and manual smoke checks passed. Publication and submission pending.
 
 ## Completed
 * Phase 1–7 of the brief (see `TASKS.md`): backend, frontend, integration, tests, documentation, screenshots.
 * Environment: MongoDB 7 was run via Docker in the container (the `mongodb-memory-server` binary download host is blocked there), so all server tests and the browser E2E ran against a **real MongoDB**.
 
-## Actual verification results
+## Initial cloud baseline (2026-12-17)
 | Check | Result |
 | --- | --- |
 | Server tests | 72 passed / 72 (Vitest + Supertest), coverage 95.41% stmts / 84.54% branches |
@@ -26,19 +26,28 @@ _Last updated: 2026-12-17 (autonomous development session)._
 * Charts caught mid-animation in screenshots → animation disabled.
 * Test-only mistakes (wrong expected score, immutable `createdAt` in a back-dating test, string vs ObjectId in raw updates) fixed.
 
+## Local milestones (2026-12-19)
+* Installed MongoDB 7 on Windows, configured local environment and seeded 5 users, 42 incidents and 136 activities.
+* Used portable Node.js 24.24.0 and npm.cmd to work around local Node 25 compatibility and PowerShell execution restrictions.
+* Completed four CodeZero activities, with separate commits and screenshot evidence. See [CODE0_USAGE.md](CODE0_USAGE.md).
+
+| Activity | Commit | Independent verification |
+| --- | --- | --- |
+| Backend concurrency | e2354b7 | 77 backend tests passed |
+| MongoDB validation/indexes | 88edfc5 | 83 backend tests passed |
+| React reliability | bbd8c1d | 53 frontend tests passed |
+| Error handling | 4181743 | 88 backend + 59 frontend tests passed |
+
+Final local run: 147 tests passed; both lint checks, production build and git diff check passed. Seven manual smoke checks were reported passed. Latest build: main 382.07 kB, dashboard 480.98 kB. Baseline coverage, audit and Playwright results have not been rerun on the final revision.
+
 ## Known issues / limitations
-See README → *Known limitations*. Notable: client has no isolated tests for several pages; Atlas not tested; hard deletes are not transactional.
+See README. Activity history writes remain non-transactional; Atlas not tested; mutation timeouts can have ambiguous outcomes; frontend test environment emits chart-size and unmatched-route warnings. The optional fifth CodeZero activity was not completed due to the daily tool limit.
 
-## Blockers needing the developer
-* **Code0** activities (cannot be done by Claude Code).
-* Optional: Atlas verification with own credentials.
-
-## Next steps
-1. Clone, `npm run install:all`, configure `server/.env`, start MongoDB, `npm run seed`, `npm run dev`, click through the demo workflow.
-2. Re-run `npm test`, `npm run lint`, `npm run build`, `npm run e2e` locally.
-3. Complete the five Code0 activities, committing each with evidence.
-4. Read through the code (suggested order below) so you can explain it; update README if anything changes.
-5. Decide when to publish/submit.
+## Remaining steps
+1. Review screenshot privacy and Git history for secrets; exclude local `.code0/` metadata.
+2. Review documentation and publish the final branch to GitHub.
+3. Record the demonstration and submit the assessment.
+4. Optional additional verification: fresh coverage, dependency audit and browser E2E on isolated demo data.
 
 ### Suggested reading order for "independent understanding"
 `server/src/app.js` → `middleware/auth.js` → `models/Incident.js` + `utils/priority.js` → `services/incidentService.js` (transitions, permissions, activity) → `services/dashboardService.js` ($facet aggregation) → `client/src/context/AuthContext.jsx` + `services/api.js` → `hooks/useFetch.js` → `pages/IncidentList.jsx` → `pages/IncidentDetails.jsx`.

@@ -20,11 +20,18 @@ Engineering and DevOps teams face incidents without a central place to prioritis
 * **Transparent prioritisation** – `score = severity×100 (+50 if Production)`; severity always dominates, Production breaks ties within a severity. No AI/LLM.
 * **UX** – loading, error and success states, form validation, confirm dialogs, responsive layout (table ↔ cards, mobile drawer), accessible labels, network-failure messages.
 
+### Reliability improvements
+* Optimistic concurrency rejects conflicting incident mutations with HTTP 409; the UI refreshes data and requires explicit review before retrying, preserving edit drafts.
+* Schema-level resolution validation and deterministic sorting/indexes improve data consistency.
+* Route-keyed fetching prevents stale incident data from being displayed for another incident; session-generation guards protect newer logins from delayed 401 responses.
+* Database connectivity errors return safe HTTP 503 responses; request correlation IDs support diagnostics without raw sensitive driver messages.
+* Mutation timeouts advise checking the outcome before resubmitting; there are no automatic mutation retries or idempotency keys.
+
 ## Technology stack
 | Area | Tech |
 | --- | --- |
 | Frontend | React 19, Vite, Tailwind CSS 3, React Router, Axios, Recharts, Lucide icons |
-| Backend | Node.js 22, Express 4, Mongoose 9, JWT (`jsonwebtoken`), `bcrypt`, `zod` validation, Helmet, CORS, `express-rate-limit` |
+| Backend | Node.js 24 (locally verified), Express 4, Mongoose 9, JWT (`jsonwebtoken`), `bcrypt`, `zod` validation, Helmet, CORS, `express-rate-limit` |
 | Database | MongoDB (local or Atlas) |
 | Testing | Vitest + Supertest (API, real MongoDB), Vitest + React Testing Library (UI), Playwright (browser E2E) |
 | Tooling | ESLint, Prettier, npm workspaces-style scripts, Git |
@@ -61,18 +68,19 @@ CloudOps-Desk/
 ├── client/            React app (src/{components,pages,layouts,hooks,services,context,utils})
 ├── server/            Express API (src/{config,models,controllers,routes,middleware,services,validators,utils}, tests/, scripts/seed.js)
 ├── e2e/               Playwright browser workflow + screenshot capture
-├── docs/              API.md, ARCHITECTURE.md, Postman collection, screenshots/
+├── docs/              API.md, ARCHITECTURE.md, Postman collection, screenshots/, code0/
 ├── CLAUDE.md  PROJECT_SPEC.md  TASKS.md  PROGRESS.md  TEST_PLAN.md  CODE0_USAGE.md
 └── package.json       root convenience scripts
 ```
 
 ## Getting started
 ### Prerequisites
-Node.js ≥ 20 (developed on 22), npm ≥ 10, MongoDB 6+ running locally **or** a MongoDB Atlas URI. Quick local MongoDB with Docker: `docker run -d --name cloudops-mongo -p 27017:27017 mongo:7`.
+Node.js 24.15+ within the 24.x LTS line (locally verified on 24.24.0), npm ≥ 10, MongoDB 6+ running locally **or** a MongoDB Atlas URI. Quick local MongoDB with Docker: `docker run -d --name cloudops-mongo -p 27017:27017 mongo:7`.
 
 ### Install
 ```bash
-git clone <repo-url> && cd CloudOps-Desk
+git clone https://github.com/Veekshithjetty/CloudOps-Desk.git
+cd CloudOps-Desk
 npm run install:all
 ```
 
@@ -84,7 +92,7 @@ cp client/.env.example client/.env      # optional in development
 | Variable (server) | Purpose |
 | --- | --- |
 | `MONGODB_URI` | `mongodb://127.0.0.1:27017/cloudops_desk` or an Atlas `mongodb+srv://…` string |
-| `TEST_MONGODB_URI` | database used by `npm test` — **it is wiped by the tests**; never point it at real data |
+| `TEST_MONGODB_URI` | database used by `npm test` — **it is wiped by the tests**; use an isolated test database named `test` or ending in `_test` or `-test`. Set this variable in the test process environment if overriding the default; tests skip loading dotenv. Never point it at real data |
 | `JWT_SECRET` | ≥ 32 random chars (required in production). `node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"` |
 | `JWT_EXPIRES_IN` | default `8h` |
 | `CLIENT_ORIGIN` | comma-separated allowed browser origins (CORS) |
@@ -125,7 +133,7 @@ npm run build
 npm i -D playwright && npx playwright install chromium   # one-off
 npm run e2e
 ```
-### Actual results (last run, 2026-12-17, in the cloud development container)
+### Initial baseline (2026-12-17, cloud development container)
 | Check | Result |
 | --- | --- |
 | Server tests (Vitest + Supertest, real MongoDB 7) | **72 / 72 passed**, 6 files; coverage 95.4 % statements, 84.5 % branches |
@@ -135,10 +143,22 @@ npm run e2e
 | Production build | succeeds — `index.js` 376 kB (120 kB gzip) + lazy `Dashboard` chunk 481 kB (134 kB gzip, Recharts) |
 | `npm audit --omit=dev` (server, client) | 0 vulnerabilities |
 
-Details of what each suite covers: [TEST_PLAN.md](TEST_PLAN.md). Client tests do **not** cover `IncidentDetails`, `Profile`, `Create/EditIncident` or the layout in isolation — those are covered only by the E2E run.
+### Latest independent local verification (2026-12-19)
+
+| Check | Result |
+| --- | --- |
+| Backend (real local MongoDB 7) | **88/88 passed**, 8 files, 9.70 s |
+| Frontend | **59/59 passed**, 10 files, 7.32 s |
+| Total | **147/147 passed** (up from 109) |
+| ESLint | Both packages passed |
+| Production build | Passed; main 382.07 kB, lazy dashboard 480.98 kB |
+| Git diff check | Passed |
+| Manual smoke checks | 7/7 reported passed: search/filter, timeline, session refresh, admin login, delete control, incident lifecycle and dashboard updates |
+
+Coverage percentages, dependency audit and the 20-step Playwright run above are baseline results, not fresh measurements of the final revision. Frontend tests still emit non-failing Recharts dimension and unmatched-route warnings. IncidentDetails and EditIncident now have regression tests. See [TEST_PLAN.md](TEST_PLAN.md) for the original test plan and [CODE0_USAGE.md](CODE0_USAGE.md) for subsequent regression coverage.
 
 ## Screenshots
-Captured by `npm run e2e` from the real running application (`docs/screenshots/`):
+Baseline screenshots captured by `npm run e2e` from the real running application (`docs/screenshots/`):
 
 | | |
 | --- | --- |
@@ -165,7 +185,7 @@ More: register validation (`02`), My incidents (`08`), profile (`09`), 404 (`10`
 * Helmet headers, restricted CORS allow-list, 50 kB body limit, auth rate limiting (verified by test) plus global limiter.
 * Centralised error handler → no stack traces or internals in responses; logs contain no bodies/tokens.
 * Secrets only via env; `.env` git-ignored; `.env.example` provided; production refuses to start without a strong `JWT_SECRET`.
-* Dependencies: `npm audit --omit=dev` is clean. Dev-only advisories remain (server: 7 moderate in `eslint`/`nodemon` transitive deps; client: 5 moderate in the `eslint` 8 toolchain). Fixing them requires major upgrades (ESLint 10, nodemon downgrade) which were deliberately **not** applied blindly.
+* Dependencies: the baseline `npm audit --omit=dev` reported no vulnerabilities; a fresh audit is not recorded. Dev-only advisories remain (server: 7 moderate in `eslint`/`nodemon` transitive deps; client: 5 moderate in the `eslint` 8 toolchain). Fixing them requires major upgrades (ESLint 10, nodemon downgrade) which were deliberately **not** applied blindly.
 
 ## Known limitations
 * Not a monitoring system; no alerting, email or real-time updates (list refreshes on navigation/reload).
@@ -173,23 +193,27 @@ More: register validation (`02`), My incidents (`08`), profile (`09`), 404 (`10`
 * No user-management UI (admins are created only by the seed script / database).
 * Incident IDs are never reused after deletion; deletion is hard delete (no soft delete/audit of deletions).
 * Search uses an escaped case-insensitive regex (fine for thousands of incidents; add a text index/Atlas Search for much larger data).
-* Deleting an incident and its activity is two operations, not a transaction (standalone MongoDB has no multi-document transactions); a crash between them could leave orphan activity records.
+* Incident mutations and activity writes remain separate operations on standalone MongoDB; failures between them can leave incomplete history or orphan records. Optimistic concurrency protects incident updates, not cross-collection atomicity.
 * Resolved-time analytics use `createdAt → resolvedAt`; reopened incidents lose their earlier resolution timing.
 * Dashboard chunk is ~480 kB (Recharts); acceptable for an internal tool.
-* Verified against MongoDB 7 in Docker. MongoDB Atlas was **not** tested (no credentials/network in the build environment) — the code only uses standard Mongoose APIs and a URI from the environment.
+* Verified against MongoDB 7 in Docker and locally on Windows. MongoDB Atlas was **not** tested (no credentials/network in the build environment) — the code only uses standard Mongoose APIs and a URI from the environment.
 
 ## AI development experience
 **Claude Code (Anthropic) wrote the initial implementation of this repository autonomously from a detailed specification**, including the API, React app, tests, E2E script and documentation, and ran the test/lint/build/browser checks listed above in a cloud container. Notable issues Claude found and fixed while testing: a stale-state bug that made quick consecutive filter changes overwrite each other, a Jest-vs-MongoDB-driver incompatibility (resolved by moving the server tests to Vitest, which also let the project use the patched Mongoose 9 driver), a Mongoose 9 hook API change, and chart animation making screenshots capture half-drawn charts.
 
 The developer (project owner) is expected to review, understand and be able to explain every part of the code; see "Independent understanding" notes in `PROGRESS.md`.
 
-### Code0 usage — NOT YET DONE
-The assessment requires genuine use of the **Code0 VS Code extension**. **No Code0 was used in producing this code.** Five concrete, pending Code0 activities (with fields to fill in honestly) are in **[CODE0_USAGE.md](CODE0_USAGE.md)**:
-1. Backend API review and improvement
-2. MongoDB schema validation and improvement
-3. React component refactoring
-4. Error handling and debugging
-5. Automated test coverage improvement
+### Code0 usage — four completed activities
+After the initial Claude Code implementation, the developer used CodeZero in VS Code for four review-and-implementation activities, inspected changes, ran local verification and committed each activity separately.
+
+| Activity | Improvement | Commit |
+| --- | --- | --- |
+| Backend API | Optimistic concurrency, conflict responses and deletion race handling | `e2354b7` |
+| MongoDB | Resolution validation, deterministic indexes and test database safeguards | `88edfc5` |
+| React | Route-safe fetching, explicit conflict recovery, accessibility and auth recovery | `bbd8c1d` |
+| Error handling | Session-generation guards, safe database 503 responses, request IDs and timeout guidance | `4181743` |
+
+See [CODE0_USAGE.md](CODE0_USAGE.md) for prompts, findings, decisions and verification, and [evidence index](docs/code0/INDEX.md) for screenshots. ChatGPT assisted with planning, review and documentation. A fifth optional activity was not completed because the daily CodeZero tool limit was reached; it is not counted as completed.
 
 ## License
 MIT — see [LICENSE](LICENSE).

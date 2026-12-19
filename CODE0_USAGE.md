@@ -1,158 +1,152 @@
-# CODE0_USAGE — pending Code0 activities
+# Code0 usage — completed activities
 
-> **Status: NOT STARTED.** The assessment requires genuine use of the [Code0 VS Code extension](https://marketplace.visualstudio.com/items?itemName=frigga.code0).
-> **Code0 has not been used on this repository yet.** All code so far was written by Claude Code (see README → *AI development experience*).
-> Every field below is intentionally blank: the developer fills them in **only with real Code0 prompts, suggestions and results**, and attaches real evidence (screenshots saved under `docs/code0/`). Do not paste invented output.
+**Date:** 19 December 2026. **Status:** Four completed activities. Initial implementation was produced with Claude Code; subsequent improvements were made using the CodeZero VS Code extension. ChatGPT assisted with prompt planning, review and documentation. The developer ran independent local tests and committed the changes. Findings below are summaries of actual responses, not verbatim tool transcripts. [Screenshot evidence index](docs/code0/INDEX.md).
 
-## How to work through an activity
-1. `git switch -c code0/<activity-name>` (keep each activity as its own commit/branch for clean evidence).
-2. Open the listed files in VS Code and use Code0 on them. Paste your **actual** prompt and Code0's **actual** answer below.
-3. Review every suggestion yourself; apply only what you understand. Record what you verified independently.
-4. Run the test command; paste the **real** output summary.
-5. Commit (`git commit -m "Code0: <what changed>"`) and note the commit id.
+## Activity 1 — Backend API review and improvement
 
----
+**Objective:** Verify assignment permissions and prevent conflicting incident mutations.
 
-## Activity 1. Backend API review and improvement
+**Actual review prompt:**
 
-**Status:** ☐ Pending
+```text
+Review the backend authorization and incident management logic in CloudOps Desk.
 
-**Where Code0 can genuinely help:** Review the authorization and list-query logic for correctness, edge cases and maintainability.
+Focus on:
+- server/src/services/incidentService.js
+- server/src/routes/index.js
+- Relevant authorization middleware and existing tests.
 
-**Candidate files:** `server/src/services/incidentService.js` (`assertCanModify`, `assertCanAssign`, `update`, `changeStatus`, `list`), `server/src/routes/index.js`
+During manual testing, an engineer assigned to an incident was able to reassign it to another engineer.
 
-**Questions worth asking Code0:**
-* Is the engineer assignment policy (claim-if-unassigned / hand-over-if-assignee) consistent across create and assign?
-* Could `update` + `activities.record` leave inconsistent state on failure (no transaction)? Suggest a safe improvement.
-* Is the escaped-regex search acceptable, or should a text index be used?
+1. Determine whether this is intentional according to the existing authorization policy.
+2. Check for unauthorized incident modification, assignment, deletion and status changes.
+3. Review potential race conditions and activity history consistency.
+4. Identify genuine bugs or security gaps.
+5. Propose minimal improvements and corresponding automated tests.
 
-Suggested starter prompt (edit before use): *Review incidentService.js for authorization gaps and race conditions; propose minimal changes with tests.*
+Preserve existing intended functionality and architecture. Do not modify any files yet. First provide your findings, file references, explanations and implementation plan.
 
-| Field | Entry |
-| --- | --- |
-| Development objective | _(fill in)_ |
-| Actual Code0 prompt | _(paste the exact prompt you used)_ |
-| Code0 suggestion | _(paste or summarise the actual response)_ |
-| Files modified | _(list)_ |
-| Independently verified changes | _(what you checked/understood and how)_ |
-| Test command | `cd server && npm test` |
-| Actual test result | _(paste real output summary)_ |
-| Final outcome | _(accepted / modified / rejected, and why)_ |
-| Screenshot / evidence reference | _(e.g. `docs/code0/activity-1.png`, commit id)_ |
+Do not access or expose secrets from .env files.
+```
 
----
+**Findings and decision:** Engineer handover is intentional under `assertCanAssign`; deletion is admin-only. Stale read-modify-write operations could lose updates, and activity writes are separate from incident mutations. Accepted optimistic concurrency and conditional deletion; did not introduce mandatory transactions because standalone MongoDB must remain supported.
 
-## Activity 2. MongoDB schema validation and improvement
+**Modified files:** `server/src/models/Incident.js`, `server/src/services/incidentService.js`, `server/tests/incidents.test.js`, `docs/ARCHITECTURE.md`.
 
-**Status:** ☐ Pending
+**Independent verification:** Reviewed the diff, version conflict mapping to HTTP 409, conditional deletion, authorization regression tests and the replacement of deprecated `new: true` with `returnDocument: 'after'`. Ran `npm.cmd run test:server` and `npm.cmd run lint --prefix server`. Result: **77/77 tests passed**, 6 files; lint passed. Incident and activity writes remain non-transactional.
 
-**Where Code0 can genuinely help:** Review schemas and indexes against the real query patterns; check validation completeness.
+**Outcome:** Accepted and committed as `e2354b7` on `code0/backend-review`.
 
-**Candidate files:** `server/src/models/Incident.js`, `User.js`, `Activity.js`, `server/src/services/dashboardService.js`
+Evidence: [prompt](docs/code0/activity-1-prompt.png), [findings](docs/code0/activity-1-findings.png), [implementation and commit](docs/code0/activity-1-implementation-and-commit.png), [tests](docs/code0/activity-1-tests.png).
 
-**Questions worth asking Code0:**
-* Run `explain()` for the list queries (status+sort, assignee, priority) and check each uses an index.
-* Are there missing validators (e.g. `resolvedAt` required when status is Resolved; `assignedTo` existence)?
-* Is the `{ severityRank, priorityScore }` derived-field approach robust when documents are written outside Mongoose (the seed script inserts via the raw collection)?
+## Activity 2 — MongoDB schema validation and improvement
 
-Suggested starter prompt: *Check Incident.js indexes and validators against incidentService.list queries; propose schema/index changes.*
+**Objective:** Strengthen resolution-state consistency, indexes and test isolation.
 
-| Field | Entry |
-| --- | --- |
-| Development objective | _(fill in)_ |
-| Actual Code0 prompt | _(paste the exact prompt you used)_ |
-| Code0 suggestion | _(paste or summarise the actual response)_ |
-| Files modified | _(list)_ |
-| Independently verified changes | _(what you checked/understood and how)_ |
-| Test command | `cd server && npm test && npm run seed` |
-| Actual test result | _(paste real output summary)_ |
-| Final outcome | _(accepted / modified / rejected, and why)_ |
-| Screenshot / evidence reference | _(e.g. `docs/code0/activity-2.png`, commit id)_ |
+**Actual review prompt:**
 
----
+```text
+Review the MongoDB schemas, validation rules and indexes in CloudOps Desk.
+Focus on:
+- server/src/models/Incident.js
+- server/src/models/User.js
+- server/src/models/Activity.js
+- server/src/services/incidentService.js
+- server/src/services/dashboardService.js
+Check schema validation completeness, index efficiency, query patterns, derived fields, data consistency and edge cases.
+Identify genuine improvements that are relevant to this application. Preserve the optimistic concurrency improvements implemented in Activity 1.
+Maintain standalone MongoDB compatibility and avoid unnecessary dependencies or architectural changes.
+Do not modify files yet. Provide findings, file references, recommended improvements and an automated testing plan.
+Do not access .env files.
+```
 
-## Activity 3. React component refactoring or improvement
+**Findings and decision:** Resolution fields needed schema-level consistency checks. Sorting needed deterministic tie-breakers and supporting indexes. Accepted resolution validation, compound indexes, deterministic dashboard/timeline ordering and a test database name guard. Kept substring search semantics and standalone compatibility. CodeZero reported profiling 500 synthetic incidents and timeline events: seven filter/sort plans used IXSCAN without blocking SORT; substring search still scanned 500 documents. This is fixture evidence, not a production benchmark.
 
-**Status:** ☐ Pending
+**Modified areas:** `server/src/models/Incident.js`, `Activity.js`, `server/src/services/dashboardService.js`, `server/src/config/env.js`, test helpers, auth/dashboard/incident tests, new `server/tests/indexes.test.js` and architecture documentation. Full file list: `git show --stat 88edfc5`.
 
-**Where Code0 can genuinely help:** Reduce the size/complexity of the largest components without changing behaviour.
+**Independent verification:** Reviewed schema checks, indexes, deterministic sorting and test database guard. Ran `npm.cmd run test:server` and `npm.cmd run lint --prefix server`. Result: **83/83 tests passed**, 7 files; lint passed. Database naming guards do not guarantee isolation from production infrastructure; index costs and legacy inconsistent data remain considerations.
 
-**Candidate files:** `client/src/pages/IncidentDetails.jsx` (permission logic + status/assign/delete handlers + dialogs), `client/src/pages/IncidentList.jsx` (URL-state handling)
+**Outcome:** Accepted and committed as `88edfc5` on `code0/schema-review`.
 
-**Questions worth asking Code0:**
-* Extract the permission logic (`canModify`, `canAssign`) into a hook/util shared with the server's rules.
-* Split `IncidentDetails` into smaller components (header actions, assignment card, resolve dialog).
-* Review accessibility (focus management in `ConfirmDialog`, labels).
+Evidence: [prompt](docs/code0/activity-2-prompt.png), [findings](docs/code0/activity-2-findings.png), [recommendations](docs/code0/activity-2-recommendations.png), [implementation](docs/code0/activity-2-implementation.png), [tests](docs/code0/activity-2-tests.png).
 
-Suggested starter prompt: *Refactor IncidentDetails.jsx into smaller components and a usePermissions hook; keep behaviour identical.*
+## Activity 3 — React frontend reliability and accessibility
 
-| Field | Entry |
-| --- | --- |
-| Development objective | _(fill in)_ |
-| Actual Code0 prompt | _(paste the exact prompt you used)_ |
-| Code0 suggestion | _(paste or summarise the actual response)_ |
-| Files modified | _(list)_ |
-| Independently verified changes | _(what you checked/understood and how)_ |
-| Test command | `cd client && npm test && npm run lint && npm run build && npm run e2e (from repo root, with the stack running)` |
-| Actual test result | _(paste real output summary)_ |
-| Final outcome | _(accepted / modified / rejected, and why)_ |
-| Screenshot / evidence reference | _(e.g. `docs/code0/activity-3.png`, commit id)_ |
+**Objective:** Prevent stale incident displays and improve conflict recovery, navigation and accessibility.
 
----
+**Actual review prompt:**
 
-## Activity 4. Error handling and debugging
+```text
+Review the React frontend of CloudOps Desk.
+Focus on incident listing, incident details, forms, reusable components, authentication context and API integration.
+Identify genuine improvements in:
+- React component structure and maintainability.
+- Unnecessary re-renders and duplicated logic.
+- Loading, empty and error states.
+- Form validation and accessibility.
+- Responsive design and usability.
+- Handling concurrent modification errors (HTTP 409) introduced in Activity 1.
+Preserve existing functionality, visual design, backend API compatibility and previous improvements.
+Do not introduce new dependencies or redesign the application unnecessarily.
+Review existing frontend tests and recommend regression tests for proposed improvements.
+Do not modify any files yet. Provide findings, file references, priorities and an implementation plan.
+Do not access .env files.
+```
 
-**Status:** ☐ Pending
+**Findings and decision:** Route changes could display a previous incident while actions targeted the new ID. Generic 409 handling lacked recovery; search input could diverge from URL navigation; transient authentication failures, modal focus and engineer-option loading needed improvement. Accepted route-keyed fetching, explicit conflict review with draft preservation, URL synchronization, authentication retry states, keyboard focus handling and engineer-option loading/error states. Avoided unnecessary redesign or dependencies.
 
-**Where Code0 can genuinely help:** Find and fix gaps in how errors are surfaced and recovered from.
+**Modified areas:** React hooks, incident pages, forms/dialogs, authentication context and regression tests, including new `useFetch.test.jsx`, `EditIncident.test.jsx` and `IncidentDetails.test.jsx`. Full file list: `git show --stat bbd8c1d`.
 
-**Candidate files:** `server/src/middleware/errorHandler.js`, `client/src/services/api.js`, `client/src/context/AuthContext.jsx`, `client/src/hooks/useFetch.js`
+**Independent verification:** Reviewed changes and ran `npm.cmd test --prefix client`, `npm.cmd run lint --prefix client`, `npm.cmd run build --prefix client`. Result: **53/53 frontend tests passed**, 9 files; lint and build passed. Non-failing Recharts dimension and React Router unmatched-route warnings remain in tests.
 
-**Questions worth asking Code0:**
-* On startup, if `/auth/me` fails with a *network* error the user lands on the login page while the token stays stored — is that the desired behaviour?
-* Does the 401 interceptor ever log out on login/registration failures or race with in-flight requests?
-* Are there unhandled promise rejections or error cases (e.g. 5xx from the activity request on the details page) without good messages?
+**Outcome:** Accepted and committed as `bbd8c1d` on `code0/frontend-review`.
 
-Suggested starter prompt: *Audit error paths in api.js, AuthContext and errorHandler.js; list bugs and fix the safest ones with tests.*
+Evidence: [prompt](docs/code0/activity-3-prompt-and-previous-commit.png), [findings](docs/code0/activity-3-findings.png), [plan](docs/code0/activity-3-plan.png), [implementation](docs/code0/activity-3-implementation.png), [tests](docs/code0/activity-3-tests.png).
 
-| Field | Entry |
-| --- | --- |
-| Development objective | _(fill in)_ |
-| Actual Code0 prompt | _(paste the exact prompt you used)_ |
-| Code0 suggestion | _(paste or summarise the actual response)_ |
-| Files modified | _(list)_ |
-| Independently verified changes | _(what you checked/understood and how)_ |
-| Test command | `npm test && npm run e2e` |
-| Actual test result | _(paste real output summary)_ |
-| Final outcome | _(accepted / modified / rejected, and why)_ |
-| Screenshot / evidence reference | _(e.g. `docs/code0/activity-4.png`, commit id)_ |
+## Activity 4 — Error handling and debugging
 
----
+**Objective:** Protect sessions from stale authentication responses and improve safe failure handling and diagnostics.
 
-## Activity 5. Automated test coverage improvement
+**Actual review prompt:**
 
-**Status:** ☐ Pending
+```text
+Review the end-to-end error handling and debugging architecture of CloudOps Desk.
+Focus on:
+- Backend centralized error-handling middleware.
+- API request validation and error response consistency.
+- MongoDB connection and database failure handling.
+- Frontend API client and authentication interceptors.
+- Network failures, request timeouts and retry behavior.
+- Error logging and accidental exposure of sensitive information.
+- Asynchronous request races and stale authentication responses.
+Preserve all improvements from Activities 1, 2 and 3.
+Identify genuine reliability, security and maintainability issues. Prioritize practical fixes rather than unnecessary architectural changes.
+Review existing automated tests and recommend focused regression tests.
+Do not modify files, run tests or execute builds yet. Perform a read-only review and provide findings, file references, priorities and an implementation plan.
+Do not access .env files or introduce new dependencies.
+```
 
-**Where Code0 can genuinely help:** Close the known test gaps listed in `TEST_PLAN.md`.
+**Findings and decision:** A delayed 401 could invalidate a newer session. MongoDB connectivity failures needed a safe 503 response; raw driver messages were a potential logging exposure. Timed-out writes could have completed. Accepted token/session-generation guards, guarded restoration, narrowly classified database connectivity errors, server-generated request IDs, structured sanitized logs and timeout guidance. Preserved the no-automatic-retry policy and did not add idempotency infrastructure.
 
-**Candidate files:** Missing client tests: `IncidentDetails`, `Profile`, `CreateIncident`, `EditIncident`, `AppLayout`; server branch coverage (84.5%) — run `cd server && npm run test:coverage` to list uncovered branches
+**Modified areas:** `client/src/context/AuthContext.jsx`, `client/src/services/api.js`, `client/src/utils/errors.js`, incident/auth/profile UI and tests; `server/src/app.js`, `server/src/server.js`, `server/src/middleware/errorHandler.js`, new `requestContext.js`, new `server/tests/errorHandling.test.js`, `docs/API.md`, `docs/ARCHITECTURE.md`. Full file list: `git show --stat 4181743`.
 
-**Questions worth asking Code0:**
-* Add RTL tests for the details page (assign, status change, resolve dialog validation, delete confirmation, hidden controls for non-admins).
-* Add server tests for uncovered branches reported by the coverage run.
-* Test `PATCH /auth/password` edge cases and rate-limit on password change.
+**Independent verification:** Inspected session-generation checks, connectivity classification, log fields and timeout messages. Ran the following from the repository root on Windows with Node 24.24.0:
 
-Suggested starter prompt: *Write React Testing Library tests for IncidentDetails.jsx covering permissions, resolve dialog and delete confirmation.*
+```powershell
+npm.cmd run test:server
+npm.cmd test --prefix client
+npm.cmd run lint --prefix server
+npm.cmd run lint --prefix client
+npm.cmd run build --prefix client
+git diff --check
+```
 
-| Field | Entry |
-| --- | --- |
-| Development objective | _(fill in)_ |
-| Actual Code0 prompt | _(paste the exact prompt you used)_ |
-| Code0 suggestion | _(paste or summarise the actual response)_ |
-| Files modified | _(list)_ |
-| Independently verified changes | _(what you checked/understood and how)_ |
-| Test command | `npm test (server and client) and compare coverage before/after` |
-| Actual test result | _(paste real output summary)_ |
-| Final outcome | _(accepted / modified / rejected, and why)_ |
-| Screenshot / evidence reference | _(e.g. `docs/code0/activity-5.png`, commit id)_ |
+Actual results: **88/88 backend tests passed** (8 files, 9.70 s), **59/59 frontend tests passed** (10 files, 7.32 s). Both lint checks, production build and diff check passed. Database failures were simulated in tests. No automatic mutation retries; users must verify ambiguous write outcomes.
 
+**Outcome:** Accepted and committed as `4181743` on `code0/error-handling`.
+
+Evidence: [findings](docs/code0/activity-4-findings-and-previous-commit.png), [plan](docs/code0/activity-4-plan.png), [implementation](docs/code0/activity-4-implementation.png), [backend tests](docs/code0/activity-4-backend-tests.png), [frontend tests](docs/code0/activity-4-frontend-tests.png). The review prompt is recorded above but is not pictured in the screenshot set.
+
+## Final outcome
+
+Four completed activities; the optional fifth activity was not completed because the daily CodeZero tool limit was reached. It is not counted as completed. Automated test count increased from 109 to 147 (34.9%). Seven local manual smoke checks were also reported passed. The initial 20-step Playwright result and coverage measurements are baseline results, not a fresh run on the final revision. See [README](README.md) and [PROGRESS](PROGRESS.md) for remaining limitations and verification status.
