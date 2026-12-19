@@ -6,7 +6,7 @@ import { useToast } from '../context/ToastContext';
 import FormField from '../components/FormField';
 import { FormAlert, PageHeader } from '../components/Feedback';
 import { validatePassword } from '../utils/validation';
-import { getErrorMessage } from '../utils/errors';
+import { getMutationErrorMessage } from '../utils/errors';
 import { formatDate } from '../utils/format';
 
 export default function Profile() {
@@ -29,7 +29,7 @@ export default function Profile() {
       setUser(res.data.user);
       toast.success('Profile updated');
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      toast.error(getMutationErrorMessage(err));
     } finally {
       setBusy('');
     }
@@ -51,7 +51,7 @@ export default function Profile() {
       setPw({ currentPassword: '', newPassword: '' });
       toast.success('Password changed');
     } catch (err) {
-      setPwFormError(getErrorMessage(err));
+      setPwFormError(getMutationErrorMessage(err));
     } finally {
       setBusy('');
     }

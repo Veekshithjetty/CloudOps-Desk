@@ -6,7 +6,7 @@ import FormField from '../components/FormField';
 import { FormAlert } from '../components/Feedback';
 import { useAuth } from '../context/AuthContext';
 import { validateLogin } from '../utils/validation';
-import { getErrorMessage } from '../utils/errors';
+import { getMutationErrorMessage } from '../utils/errors';
 
 export default function Login() {
   const { login } = useAuth();
@@ -29,7 +29,7 @@ export default function Login() {
       await login({ email: values.email.trim(), password: values.password });
       navigate(location.state?.from || '/dashboard', { replace: true });
     } catch (err) {
-      setFormError(getErrorMessage(err));
+      setFormError(getMutationErrorMessage(err));
       setBusy(false);
     }
   }

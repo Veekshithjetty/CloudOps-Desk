@@ -49,6 +49,12 @@ Deleting an incident removes its activities. Deleting a *user* is not exposed by
 
 Incident document saves use optimistic concurrency, so updates, assignment and status changes only apply to the version they read; stale writes return `409 CONCURRENT_MODIFICATION`. Deletion also matches the version it read, preventing a concurrent update from being silently deleted. Incident changes and activity-history writes remain separate operations to support standalone MongoDB: an activity-write failure can leave a committed incident change without its corresponding history, and a failure during activity cleanup can leave history for a deleted incident.
 
+## Error handling and diagnostics
+
+The API generates an `X-Request-ID` for each request and includes it in server-side error diagnostics. Known MongoDB connectivity failures return the standard `{ success: false, error: { message, code } }` envelope with HTTP 503 and `DATABASE_UNAVAILABLE`; unrecognized failures remain generic 500 `INTERNAL_ERROR` responses. Error logs contain only the request ID, HTTP method, route template, status, and error classification. They omit raw exception messages/stacks, request bodies, headers, tokens, passwords, and database connection details. Health checks independently report a disconnected database as 503.
+
+The browser binds each authenticated request to the token and session generation used when it was sent. A delayed 401 cannot invalidate a newer session, and asynchronous session restoration ignores superseded login, logout, and retry results. Requests time out after 15 seconds. Mutations are never retried automatically: a timeout can happen after the server committed a write, so users are advised to check the latest state before resubmitting. Without idempotency keys, the client cannot determine the outcome of an interrupted write.
+
 ## Design decisions
 * **Status changes have their own endpoint** so transition and resolution rules live in one place and every change produces an activity record.
 * **Deterministic priority** stored as an indexed number → sortable in the database, explainable in the UI. No ML/LLM.

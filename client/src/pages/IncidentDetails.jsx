@@ -11,7 +11,7 @@ import ActivityTimeline from '../components/ActivityTimeline';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { STATUS_TRANSITIONS } from '../utils/constants';
 import { formatDateTime, formatDuration } from '../utils/format';
-import { getErrorMessage, isConcurrentModification } from '../utils/errors';
+import { getMutationErrorMessage, isConcurrentModification } from '../utils/errors';
 import { validateResolutionNotes } from '../utils/validation';
 
 const Field = ({ label, children }) => (
@@ -84,7 +84,7 @@ export default function IncidentDetails() {
           'This incident changed elsewhere. The latest incident and activity were refreshed. Review them before manually retrying.'
         );
       } else {
-        toast.error(getErrorMessage(err));
+        toast.error(getMutationErrorMessage(err));
       }
       return false;
     } finally {
@@ -124,7 +124,7 @@ export default function IncidentDetails() {
           'This incident changed elsewhere. The latest incident and activity were refreshed. Review the updated incident before choosing whether to delete it.'
         );
       } else {
-        toast.error(getErrorMessage(err));
+        toast.error(getMutationErrorMessage(err));
         setDialog(null);
       }
       setBusy(false);

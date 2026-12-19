@@ -2,6 +2,7 @@
 
 Base URL (local): `http://localhost:5000/api` (the Vite dev server also proxies `/api`).
 All responses are JSON. Authenticated endpoints need `Authorization: Bearer <token>`.
+Responses include a server-generated `X-Request-ID` header for support correlation; clients cannot choose this ID.
 
 ## Response envelope
 
@@ -21,6 +22,7 @@ All responses are JSON. Authenticated endpoints need `Authorization: Bearer <tok
 | 409 | `DUPLICATE` (email already registered) |
 | 413 | `PAYLOAD_TOO_LARGE` (body limit 50 kB) |
 | 429 | `RATE_LIMITED` |
+| 503 | `DATABASE_UNAVAILABLE` (recognized MongoDB connectivity failures) |
 
 ## Endpoints
 

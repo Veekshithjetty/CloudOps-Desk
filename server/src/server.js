@@ -12,6 +12,9 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`Failed to start: ${err.message}`);
+  const classification = require('./middleware/errorHandler').isMongoConnectivityError(err)
+    ? 'DATABASE_UNAVAILABLE'
+    : 'STARTUP_ERROR';
+  console.error(JSON.stringify({ classification }));
   process.exit(1);
 });

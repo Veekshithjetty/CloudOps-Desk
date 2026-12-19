@@ -6,7 +6,7 @@ import FormField from '../components/FormField';
 import { FormAlert } from '../components/Feedback';
 import { useAuth } from '../context/AuthContext';
 import { validateRegister } from '../utils/validation';
-import { getErrorMessage, getFieldErrors } from '../utils/errors';
+import { getFieldErrors, getMutationErrorMessage } from '../utils/errors';
 
 export default function Register() {
   const { register } = useAuth();
@@ -29,7 +29,7 @@ export default function Register() {
       navigate('/dashboard', { replace: true });
     } catch (err) {
       setErrors(getFieldErrors(err));
-      setFormError(getErrorMessage(err));
+      setFormError(getMutationErrorMessage(err));
       setBusy(false);
     }
   }

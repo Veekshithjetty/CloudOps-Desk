@@ -6,7 +6,7 @@ import {
   validateResolutionNotes,
 } from './validation';
 import { formatDuration, formatHours, timeAgo } from './format';
-import { getErrorMessage, getFieldErrors } from './errors';
+import { getErrorMessage, getFieldErrors, getMutationErrorMessage } from './errors';
 
 describe('validation', () => {
   test('password rules', () => {
@@ -73,6 +73,13 @@ describe('errors', () => {
   });
   test('detects network failures', () => {
     expect(getErrorMessage({ request: {} })).toMatch(/Cannot reach the server/);
+  });
+  test('mutation timeouts advise checking the outcome before resubmitting', () => {
+    expect(getMutationErrorMessage({ code: 'ECONNABORTED' })).toMatch(
+      /may have completed.*check the latest state before resubmitting/
+    );
+    expect(getMutationErrorMessage({ code: 'ETIMEDOUT' })).toMatch(/before resubmitting/);
+    expect(getMutationErrorMessage({ response: { data: { error: { message: 'Conflict' } } } })).toBe('Conflict');
   });
   test('maps field errors', () => {
     expect(

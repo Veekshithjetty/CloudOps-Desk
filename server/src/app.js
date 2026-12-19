@@ -3,6 +3,7 @@ const helmet = require('helmet');
 const cors = require('cors');
 const { rateLimit } = require('express-rate-limit');
 const env = require('./config/env');
+const requestContext = require('./middleware/requestContext');
 const sanitize = require('./middleware/sanitize');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 const buildRouter = require('./routes');
@@ -10,6 +11,7 @@ const buildRouter = require('./routes');
 function createApp({ authRateLimitMax = env.authRateLimitMax, corsOrigins = env.clientOrigins } = {}) {
   const app = express();
   app.disable('x-powered-by');
+  app.use(requestContext);
   app.use(helmet());
   app.use(
     cors({

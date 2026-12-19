@@ -2,12 +2,40 @@ const { ZodError } = require('zod');
 const env = require('../config/env');
 const AppError = require('../utils/AppError');
 
+const MONGO_CONNECTIVITY_ERRORS = new Set([
+  'MongoNetworkError',
+  'MongoNetworkTimeoutError',
+  'MongoNotConnectedError',
+  'MongoServerSelectionError',
+  'MongoTopologyClosedError',
+  'MongooseServerSelectionError',
+]);
+
+function isMongoConnectivityError(error) {
+  const pending = [error];
+  const seen = new Set();
+  while (pending.length) {
+    const current = pending.pop();
+    if (!current || typeof current !== 'object' || seen.has(current)) continue;
+    seen.add(current);
+    if (MONGO_CONNECTIVITY_ERRORS.has(current.name)) return true;
+    pending.push(current.cause, current.reason);
+  }
+  return false;
+}
+
 function notFound(req, _res, next) {
   next(new AppError(404, `Route not found: ${req.method} ${req.originalUrl.split('?')[0]}`, 'ROUTE_NOT_FOUND'));
 }
 
+function safeRoute(req) {
+  const route = req.route && typeof req.route.path === 'string' ? req.route.path : 'unmatched';
+  const base = typeof req.baseUrl === 'string' ? req.baseUrl : '';
+  return `${base}${route}`.slice(0, 200);
+}
+
 // eslint-disable-next-line no-unused-vars
-function errorHandler(err, _req, res, _next) {
+function errorHandler(err, req, res, _next) {
   let status = 500;
   let message = 'Internal server error';
   let code = 'INTERNAL_ERROR';
@@ -42,11 +70,21 @@ function errorHandler(err, _req, res, _next) {
     status = 413;
     code = 'PAYLOAD_TOO_LARGE';
     message = 'Request body too large';
+  } else if (isMongoConnectivityError(err)) {
+    status = 503;
+    code = 'DATABASE_UNAVAILABLE';
+    message = 'Database temporarily unavailable';
   }
 
   if (status >= 500 && !env.isTest) {
-    // Log the error without request bodies, headers or secrets.
-    console.error(`[error] ${err.name}: ${err.message}`);
+    const entry = {
+      requestId: req.requestId || 'unavailable',
+      method: typeof req.method === 'string' ? req.method : 'UNKNOWN',
+      route: safeRoute(req),
+      status,
+      classification: code === 'INTERNAL_ERROR' ? 'UNEXPECTED_ERROR' : code,
+    };
+    console.error(JSON.stringify(entry));
   }
 
   const body = { success: false, error: { message, code } };
@@ -54,4 +92,4 @@ function errorHandler(err, _req, res, _next) {
   return res.status(status).json(body);
 }
 
-module.exports = { notFound, errorHandler };
+module.exports = { notFound, errorHandler, isMongoConnectivityError };

@@ -4,7 +4,7 @@ import FormField from './FormField';
 import { FormAlert } from './Feedback';
 import { ENVIRONMENTS, SEVERITIES } from '../utils/constants';
 import { validateIncident } from '../utils/validation';
-import { getErrorMessage, getFieldErrors, isConcurrentModification } from '../utils/errors';
+import { getFieldErrors, getMutationErrorMessage, isConcurrentModification } from '../utils/errors';
 
 const EMPTY = {
   title: '',
@@ -59,7 +59,7 @@ export default function IncidentForm({
           'This incident changed while you were editing. The latest version was refreshed; your draft is preserved. Review the conflict before retrying.'
         );
       } else {
-        setFormError(getErrorMessage(err));
+        setFormError(getMutationErrorMessage(err));
       }
       setBusy(false);
     }

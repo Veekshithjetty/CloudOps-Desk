@@ -1,17 +1,38 @@
 import { Route, Routes } from 'react-router-dom';
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Login from './Login';
 import Register from './Register';
 import ProtectedRoute from '../components/ProtectedRoute';
 import { renderWithProviders } from '../test/utils';
 import { authService } from '../services';
+import { useAuth } from '../context/AuthContext';
 
 vi.mock('../services', () => ({
   authService: { login: vi.fn(), register: vi.fn(), me: vi.fn() },
 }));
 
 const session = { data: { token: 'tok', user: { _id: 'u1', name: 'Test', email: 't@x.co', role: 'engineer' } } };
+const deferred = () => {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+};
+function SessionActions() {
+  const { login, logout, retryRestore, user } = useAuth();
+  return (
+    <div>
+      <button onClick={() => login({ email: 'new@example.com' })}>Start newer session</button>
+      <button onClick={logout}>Log out</button>
+      <button onClick={retryRestore}>Retry restoration</button>
+      <span>{user?.name}</span>
+    </div>
+  );
+}
 const withRoutes = (el) => (
   <Routes>
     <Route path="/login" element={el} />
@@ -72,6 +93,68 @@ describe('Login', () => {
 
       expect(await screen.findByText('LOGIN PAGE')).toBeInTheDocument();
       expect(localStorage.getItem('cloudops_token')).toBeNull();
+    });
+
+    test('a delayed restoration cannot overwrite a newer login', async () => {
+      const oldRestore = deferred();
+      const newerSession = {
+        data: { token: 'new-token', user: { _id: 'u2', name: 'New User', email: 'new@example.com', role: 'engineer' } },
+      };
+      localStorage.setItem('cloudops_token', 'old-token');
+      authService.me.mockReturnValueOnce(oldRestore.promise);
+      authService.login.mockResolvedValue(newerSession);
+      renderWithProviders(
+        <>
+          {protectedRoutes}
+          <SessionActions />
+        </>,
+        { route: '/secret' }
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Start newer session' }));
+      expect(await screen.findByText('New User')).toBeInTheDocument();
+      await act(async () => oldRestore.resolve({ data: { user: { _id: 'u1', name: 'Old User' } } }));
+      expect(screen.getByText('New User')).toBeInTheDocument();
+      expect(localStorage.getItem('cloudops_token')).toBe('new-token');
+    });
+
+    test('logout prevents a pending restoration from restoring the old user', async () => {
+      const oldRestore = deferred();
+      localStorage.setItem('cloudops_token', 'old-token');
+      authService.me.mockReturnValueOnce(oldRestore.promise);
+      renderWithProviders(
+        <>
+          {protectedRoutes}
+          <SessionActions />
+        </>,
+        { route: '/secret' }
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Log out' }));
+      await act(async () => oldRestore.resolve({ data: { user: session.data.user } }));
+      expect(await screen.findByText('LOGIN PAGE')).toBeInTheDocument();
+      expect(localStorage.getItem('cloudops_token')).toBeNull();
+    });
+
+    test('a newer restore retry wins over an older pending retry', async () => {
+      const firstRestore = deferred();
+      const secondRestore = deferred();
+      localStorage.setItem('cloudops_token', 'existing-token');
+      authService.me.mockReturnValueOnce(firstRestore.promise).mockReturnValueOnce(secondRestore.promise);
+      renderWithProviders(
+        <>
+          {protectedRoutes}
+          <SessionActions />
+        </>,
+        { route: '/secret' }
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Retry restoration' }));
+      await act(async () => secondRestore.resolve(session));
+      expect(await screen.findByText('SECRET PAGE')).toBeInTheDocument();
+      await act(async () => firstRestore.resolve({ data: { user: { _id: 'u-old', name: 'Stale User' } } }));
+      expect(screen.queryByText('Stale User')).not.toBeInTheDocument();
+      expect(localStorage.getItem('cloudops_token')).toBe('existing-token');
     });
   });
 

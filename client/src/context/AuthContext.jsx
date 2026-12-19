@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { authService } from '../services';
-import { TOKEN_KEY, setUnauthorizedHandler } from '../services/api';
+import { advanceAuthGeneration, TOKEN_KEY, setUnauthorizedHandler } from '../services/api';
 import { getErrorMessage } from '../utils/errors';
 
 const AuthContext = createContext(null);
@@ -9,10 +9,14 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(Boolean(localStorage.getItem(TOKEN_KEY)));
   const [restoreError, setRestoreError] = useState('');
+  const authOperation = useRef(0);
 
   const logout = useCallback(() => {
+    authOperation.current += 1;
+    advanceAuthGeneration();
     localStorage.removeItem(TOKEN_KEY);
     setUser(null);
+    setLoading(false);
     setRestoreError('');
   }, []);
 
@@ -21,7 +25,10 @@ export function AuthProvider({ children }) {
   }, [logout]);
 
   const restoreSession = useCallback(async () => {
-    if (!localStorage.getItem(TOKEN_KEY)) {
+    const operation = ++authOperation.current;
+    const token = localStorage.getItem(TOKEN_KEY);
+    if (!token) {
+      setUser(null);
       setLoading(false);
       return;
     }
@@ -29,15 +36,17 @@ export function AuthProvider({ children }) {
     setRestoreError('');
     try {
       const res = await authService.me();
+      if (operation !== authOperation.current || localStorage.getItem(TOKEN_KEY) !== token) return;
       setUser(res.data.user);
     } catch (err) {
+      if (operation !== authOperation.current || localStorage.getItem(TOKEN_KEY) !== token) return;
       if (err?.response?.status === 401) {
         logout();
       } else {
         setRestoreError(getErrorMessage(err));
       }
     } finally {
-      setLoading(false);
+      if (operation === authOperation.current) setLoading(false);
     }
   }, [logout]);
 
@@ -46,8 +55,11 @@ export function AuthProvider({ children }) {
   }, [restoreSession]);
 
   const startSession = useCallback((res) => {
+    authOperation.current += 1;
+    advanceAuthGeneration();
     localStorage.setItem(TOKEN_KEY, res.data.token);
     setUser(res.data.user);
+    setLoading(false);
     setRestoreError('');
     return res.data.user;
   }, []);
