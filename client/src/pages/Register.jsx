@@ -49,14 +49,15 @@ export default function Register() {
     >
       <form onSubmit={submit} noValidate className="space-y-4" aria-label="Registration form">
         <FormAlert message={formError} />
-        <FormField label="Full name" error={errors.name}>
+        <FormField label="Full name" required error={errors.name}>
           {(p) => <input {...p} type="text" autoComplete="name" value={values.name} onChange={set('name')} />}
         </FormField>
-        <FormField label="Email" error={errors.email}>
+        <FormField label="Email" required error={errors.email}>
           {(p) => <input {...p} type="email" autoComplete="email" value={values.email} onChange={set('email')} />}
         </FormField>
         <FormField
           label="Password"
+          required
           error={errors.password}
           hint="At least 8 characters with upper-case, lower-case and a number."
         >
@@ -70,7 +71,7 @@ export default function Register() {
             />
           )}
         </FormField>
-        <FormField label="Confirm password" error={errors.confirm}>
+        <FormField label="Confirm password" required error={errors.confirm}>
           {(p) => (
             <input
               {...p}

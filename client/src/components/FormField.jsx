@@ -16,6 +16,8 @@ export default function FormField({ label, error, hint, required, children }) {
       </label>
       {children({
         id,
+        required: required || undefined,
+        'aria-required': required ? 'true' : undefined,
         'aria-describedby': describedBy,
         'aria-invalid': error ? 'true' : undefined,
         className: `input ${error ? 'input-error' : ''}`,

@@ -1,37 +1,54 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { authService } from '../services';
 import { TOKEN_KEY, setUnauthorizedHandler } from '../services/api';
+import { getErrorMessage } from '../utils/errors';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(Boolean(localStorage.getItem(TOKEN_KEY)));
+  const [restoreError, setRestoreError] = useState('');
 
   const logout = useCallback(() => {
     localStorage.removeItem(TOKEN_KEY);
     setUser(null);
+    setRestoreError('');
   }, []);
 
   useEffect(() => {
     setUnauthorizedHandler(logout);
   }, [logout]);
 
+  const restoreSession = useCallback(async () => {
+    if (!localStorage.getItem(TOKEN_KEY)) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setRestoreError('');
+    try {
+      const res = await authService.me();
+      setUser(res.data.user);
+    } catch (err) {
+      if (err?.response?.status === 401) {
+        logout();
+      } else {
+        setRestoreError(getErrorMessage(err));
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [logout]);
+
   useEffect(() => {
-    if (!localStorage.getItem(TOKEN_KEY)) return;
-    authService
-      .me()
-      .then((res) => setUser(res.data.user))
-      .catch(() => {
-        // Only an auth failure ends the session; a network blip should not log people out silently.
-        // 401s are handled by the interceptor already.
-      })
-      .finally(() => setLoading(false));
-  }, []);
+    restoreSession();
+  }, [restoreSession]);
 
   const startSession = useCallback((res) => {
     localStorage.setItem(TOKEN_KEY, res.data.token);
     setUser(res.data.user);
+    setRestoreError('');
     return res.data.user;
   }, []);
 
@@ -39,8 +56,18 @@ export function AuthProvider({ children }) {
   const register = useCallback((body) => authService.register(body).then(startSession), [startSession]);
 
   const value = useMemo(
-    () => ({ user, setUser, loading, login, register, logout, isAdmin: user?.role === 'admin' }),
-    [user, loading, login, register, logout]
+    () => ({
+      user,
+      setUser,
+      loading,
+      restoreError,
+      retryRestore: restoreSession,
+      login,
+      register,
+      logout,
+      isAdmin: user?.role === 'admin',
+    }),
+    [user, loading, restoreError, restoreSession, login, register, logout]
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

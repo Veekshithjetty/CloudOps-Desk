@@ -4,7 +4,7 @@ import FormField from './FormField';
 import { FormAlert } from './Feedback';
 import { ENVIRONMENTS, SEVERITIES } from '../utils/constants';
 import { validateIncident } from '../utils/validation';
-import { getErrorMessage, getFieldErrors } from '../utils/errors';
+import { getErrorMessage, getFieldErrors, isConcurrentModification } from '../utils/errors';
 
 const EMPTY = {
   title: '',
@@ -22,20 +22,27 @@ const EMPTY = {
 export default function IncidentForm({
   initial,
   engineers = [],
+  engineersLoading = false,
+  engineersError = '',
+  onRetryEngineers,
+  conflictIncident,
   showAssignee = false,
   submitLabel,
   onSubmit,
   onCancel,
+  onConflict,
 }) {
   const [values, setValues] = useState({ ...EMPTY, ...initial });
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [conflictNeedsReview, setConflictNeedsReview] = useState(false);
 
   const set = (field) => (e) => setValues((v) => ({ ...v, [field]: e.target.value }));
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (conflictNeedsReview) return;
     const found = validateIncident(values);
     setErrors(found);
     setFormError('');
@@ -45,7 +52,15 @@ export default function IncidentForm({
       await onSubmit(values);
     } catch (err) {
       setErrors(getFieldErrors(err));
-      setFormError(getErrorMessage(err));
+      if (isConcurrentModification(err)) {
+        await onConflict?.();
+        setConflictNeedsReview(true);
+        setFormError(
+          'This incident changed while you were editing. The latest version was refreshed; your draft is preserved. Review the conflict before retrying.'
+        );
+      } else {
+        setFormError(getErrorMessage(err));
+      }
       setBusy(false);
     }
   }
@@ -53,6 +68,24 @@ export default function IncidentForm({
   return (
     <form onSubmit={handleSubmit} noValidate className="space-y-5" aria-label="Incident form">
       <FormAlert message={formError} />
+      {conflictNeedsReview && (
+        <button type="button" className="btn-secondary" onClick={() => setConflictNeedsReview(false)}>
+          I reviewed the conflict; allow one manual retry
+        </button>
+      )}
+      {conflictNeedsReview && conflictIncident && (
+        <section className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+          <h2 className="font-semibold">Latest server version</h2>
+          <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+            {['title', 'description', 'service', 'environment', 'severity'].map((field) => (
+              <div key={field} className="min-w-0">
+                <dt className="font-medium capitalize">{field}</dt>
+                <dd className="break-words">{conflictIncident[field]}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      )}
       <FormField label="Title" required error={errors.title}>
         {(p) => (
           <input
@@ -109,6 +142,7 @@ export default function IncidentForm({
             {(p) => (
               <select {...p} value={values.assignedTo} onChange={set('assignedTo')}>
                 <option value="">Unassigned</option>
+                {engineersLoading && <option disabled>Loading engineers…</option>}
                 {engineers.map((u) => (
                   <option key={u._id} value={u._id}>
                     {u.name}
@@ -118,12 +152,20 @@ export default function IncidentForm({
             )}
           </FormField>
         )}
+        {showAssignee && engineersError && (
+          <div role="alert" className="text-sm text-red-700 sm:col-span-2">
+            Could not load engineers: {engineersError}{' '}
+            <button type="button" className="font-medium underline" onClick={onRetryEngineers}>
+              Try again
+            </button>
+          </div>
+        )}
       </div>
       <div className="flex justify-end gap-2 border-t border-slate-100 pt-5">
         <button type="button" className="btn-secondary" onClick={onCancel} disabled={busy}>
           Cancel
         </button>
-        <button type="submit" className="btn-primary" disabled={busy}>
+        <button type="submit" className="btn-primary" disabled={busy || conflictNeedsReview}>
           {busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
           {submitLabel}
         </button>

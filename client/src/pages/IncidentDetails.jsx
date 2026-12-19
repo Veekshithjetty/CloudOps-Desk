@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Pencil, RotateCcw, Trash2, UserCheck } from 'lucide-react';
 import { incidentService, userService } from '../services';
@@ -11,7 +11,7 @@ import ActivityTimeline from '../components/ActivityTimeline';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { STATUS_TRANSITIONS } from '../utils/constants';
 import { formatDateTime, formatDuration } from '../utils/format';
-import { getErrorMessage } from '../utils/errors';
+import { getErrorMessage, isConcurrentModification } from '../utils/errors';
 import { validateResolutionNotes } from '../utils/validation';
 
 const Field = ({ label, children }) => (
@@ -35,15 +35,24 @@ export default function IncidentDetails() {
   const [dialog, setDialog] = useState(null); // 'delete' | 'resolve'
   const [notes, setNotes] = useState('');
   const [notesError, setNotesError] = useState('');
+  const [conflictNeedsReview, setConflictNeedsReview] = useState(false);
+
+  useEffect(() => {
+    setAssignee('');
+    setDialog(null);
+    setNotes('');
+    setNotesError('');
+    setConflictNeedsReview(false);
+  }, [id]);
 
   if (incidentQ.loading && !incidentQ.data) return <Spinner label="Loading incident…" />;
-  if (incidentQ.error && !incidentQ.data) {
+  if (incidentQ.error || !incidentQ.data) {
     return (
       <div className="space-y-4">
         <Link to="/incidents" className="btn-ghost -ml-3">
           <ArrowLeft className="h-4 w-4" /> Back to incidents
         </Link>
-        <ErrorState message={incidentQ.error} onRetry={incidentQ.reload} />
+        <ErrorState message={incidentQ.error || 'Incident not found'} onRetry={incidentQ.reload} />
       </div>
     );
   }
@@ -68,7 +77,15 @@ export default function IncidentDetails() {
       await refresh();
       return true;
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      if (isConcurrentModification(err)) {
+        await refresh();
+        setConflictNeedsReview(true);
+        toast.error(
+          'This incident changed elsewhere. The latest incident and activity were refreshed. Review them before manually retrying.'
+        );
+      } else {
+        toast.error(getErrorMessage(err));
+      }
       return false;
     } finally {
       setBusy(false);
@@ -100,9 +117,17 @@ export default function IncidentDetails() {
       toast.success(`${incident.incidentId} deleted`);
       navigate('/incidents', { replace: true });
     } catch (err) {
-      toast.error(getErrorMessage(err));
+      if (isConcurrentModification(err)) {
+        await refresh();
+        setConflictNeedsReview(true);
+        toast.error(
+          'This incident changed elsewhere. The latest incident and activity were refreshed. Review the updated incident before choosing whether to delete it.'
+        );
+      } else {
+        toast.error(getErrorMessage(err));
+        setDialog(null);
+      }
       setBusy(false);
-      setDialog(null);
     }
   }
 
@@ -111,6 +136,20 @@ export default function IncidentDetails() {
       <Link to="/incidents" className="btn-ghost -ml-3 mb-2">
         <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to incidents
       </Link>
+
+      {conflictNeedsReview && (
+        <div
+          role="alert"
+          className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+        >
+          <span>The incident changed elsewhere. Latest details and activity are loaded; review them before retrying.</span>
+          {dialog !== 'delete' && dialog !== 'resolve' && (
+            <button type="button" className="btn-secondary" onClick={() => setConflictNeedsReview(false)}>
+              I reviewed the latest incident
+            </button>
+          )}
+        </div>
+      )}
 
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
@@ -128,7 +167,7 @@ export default function IncidentDetails() {
               <button
                 key={s}
                 className={s === 'Resolved' ? 'btn-primary' : 'btn-secondary'}
-                disabled={busy}
+                disabled={busy || conflictNeedsReview}
                 onClick={() => changeStatus(s)}
               >
                 {incident.status === 'Resolved' && <RotateCcw className="h-4 w-4" aria-hidden="true" />}
@@ -147,7 +186,7 @@ export default function IncidentDetails() {
             </Link>
           )}
           {isAdmin && (
-            <button className="btn-danger" onClick={() => setDialog('delete')} disabled={busy}>
+            <button className="btn-danger" onClick={() => setDialog('delete')} disabled={busy || conflictNeedsReview}>
               <Trash2 className="h-4 w-4" aria-hidden="true" /> Delete
             </button>
           )}
@@ -178,9 +217,9 @@ export default function IncidentDetails() {
 
           <section className="card p-6">
             <h2 className="mb-5 text-sm font-semibold text-slate-900">Activity timeline</h2>
-            {activityQ.loading && !activityQ.data ? (
+            {activityQ.loading ? (
               <Spinner label="Loading activity…" className="py-6" />
-            ) : activityQ.error && !activityQ.data ? (
+            ) : activityQ.error || !activityQ.data ? (
               <ErrorState message={activityQ.error} onRetry={activityQ.reload} />
             ) : (
               <ActivityTimeline activities={activityQ.data?.data || []} />
@@ -219,25 +258,39 @@ export default function IncidentDetails() {
               <label htmlFor="assignee" className="label">
                 Engineer
               </label>
-              <select id="assignee" className="input" value={assignee} onChange={(e) => setAssignee(e.target.value)}>
-                <option value="">Select an engineer…</option>
-                {assignable
-                  .filter((u) => u._id !== incident.assignedTo?._id)
-                  .map((u) => (
-                    <option key={u._id} value={u._id}>
-                      {u.name}
-                    </option>
-                  ))}
-              </select>
-              <button
-                className="btn-primary mt-3 w-full"
-                disabled={!assignee || busy}
-                onClick={async () => {
-                  if (await run(() => incidentService.assign(id, assignee), 'Assignment updated')) setAssignee('');
-                }}
-              >
-                <UserCheck className="h-4 w-4" aria-hidden="true" /> {incident.assignedTo ? 'Reassign' : 'Assign'}
-              </button>
+              {engineersQ.loading ? (
+                <Spinner label="Loading engineers…" className="py-3" />
+              ) : engineersQ.error ? (
+                <ErrorState message={engineersQ.error} onRetry={engineersQ.reload} />
+              ) : (
+                <>
+                  <select
+                    id="assignee"
+                    className="input"
+                    value={assignee}
+                    onChange={(e) => setAssignee(e.target.value)}
+                  >
+                    <option value="">Select an engineer…</option>
+                    {assignable
+                      .filter((u) => u._id !== incident.assignedTo?._id)
+                      .map((u) => (
+                        <option key={u._id} value={u._id}>
+                          {u.name}
+                        </option>
+                      ))}
+                  </select>
+                  <button
+                    className="btn-primary mt-3 w-full"
+                    disabled={!assignee || busy || conflictNeedsReview}
+                    onClick={async () => {
+                      if (await run(() => incidentService.assign(id, assignee), 'Assignment updated')) setAssignee('');
+                    }}
+                  >
+                    <UserCheck className="h-4 w-4" aria-hidden="true" />{' '}
+                    {incident.assignedTo ? 'Reassign' : 'Assign'}
+                  </button>
+                </>
+              )}
             </section>
           )}
         </div>
@@ -252,7 +305,19 @@ export default function IncidentDetails() {
         confirmLabel="Delete incident"
         onConfirm={confirmDelete}
         onCancel={() => setDialog(null)}
-      />
+        confirmDisabled={conflictNeedsReview}
+      >
+        {conflictNeedsReview && (
+          <div className="mt-3 space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            <p>
+              Latest version: <strong>{incident.title}</strong> · {incident.status}
+            </p>
+            <button type="button" className="btn-secondary" onClick={() => setConflictNeedsReview(false)}>
+              I reviewed the latest incident; allow one manual retry
+            </button>
+          </div>
+        )}
+      </ConfirmDialog>
       <ConfirmDialog
         open={dialog === 'resolve'}
         busy={busy}
@@ -261,13 +326,26 @@ export default function IncidentDetails() {
         confirmLabel="Resolve incident"
         onConfirm={confirmResolve}
         onCancel={() => setDialog(null)}
+        confirmDisabled={conflictNeedsReview}
       >
+        {conflictNeedsReview && (
+          <div className="mb-3 space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+            <p>
+              Latest version: <strong>{incident.title}</strong> · {incident.status}
+            </p>
+            <button type="button" className="btn-secondary" onClick={() => setConflictNeedsReview(false)}>
+              I reviewed the latest incident; allow one manual retry
+            </button>
+          </div>
+        )}
         <label htmlFor="resolution-notes" className="label">
           Resolution notes
         </label>
         <textarea
           id="resolution-notes"
           rows={4}
+          required
+          aria-required="true"
           className={`input ${notesError ? 'input-error' : ''}`}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}

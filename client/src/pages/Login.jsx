@@ -49,10 +49,10 @@ export default function Login() {
     >
       <form onSubmit={submit} noValidate className="space-y-4" aria-label="Sign in form">
         <FormAlert message={formError} />
-        <FormField label="Email" error={errors.email}>
+        <FormField label="Email" required error={errors.email}>
           {(p) => <input {...p} type="email" autoComplete="email" value={values.email} onChange={set('email')} />}
         </FormField>
-        <FormField label="Password" error={errors.password}>
+        <FormField label="Password" required error={errors.password}>
           {(p) => (
             <input
               {...p}

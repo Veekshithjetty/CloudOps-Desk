@@ -1,5 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import ConfirmDialog from './ConfirmDialog';
 import ProtectedRoute from './ProtectedRoute';
@@ -34,6 +35,35 @@ describe('ConfirmDialog', () => {
   test('renders nothing when closed', () => {
     render(<ConfirmDialog open={false} title="x" onConfirm={() => {}} onCancel={() => {}} />);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+  test('traps keyboard focus and restores focus to the trigger when closed', async () => {
+    function DialogHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Open dialog</button>
+          <ConfirmDialog
+            open={open}
+            title="Confirm action"
+            onConfirm={() => {}}
+            onCancel={() => setOpen(false)}
+          />
+        </>
+      );
+    }
+
+    render(<DialogHarness />);
+    const trigger = screen.getByRole('button', { name: 'Open dialog' });
+    await userEvent.click(trigger);
+    const cancel = screen.getByRole('button', { name: 'Cancel' });
+    const confirm = screen.getByRole('button', { name: 'Confirm' });
+    expect(cancel).toHaveFocus();
+    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+    expect(confirm).toHaveFocus();
+    await userEvent.keyboard('{Tab}');
+    expect(cancel).toHaveFocus();
+    await userEvent.click(cancel);
+    expect(trigger).toHaveFocus();
   });
 });
 

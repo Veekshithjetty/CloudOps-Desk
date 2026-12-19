@@ -17,6 +17,8 @@ export default function IncidentList({ mine = false }) {
   const urlQ = params.get('q') || '';
   const [search, setSearch] = useState(urlQ);
   const debounced = useDebounce(search);
+  const lastUrlQ = useRef(urlQ);
+  const waitingForUrlSearch = useRef(false);
 
   const page = Math.max(1, Number(params.get('page')) || 1);
   const query = {
@@ -41,11 +43,23 @@ export default function IncidentList({ mine = false }) {
     setParams(next, { replace: true });
   };
 
-  // Push the debounced search text into the URL.
+  // Keep the draft synchronized when browser navigation changes the URL.
   useEffect(() => {
+    if (lastUrlQ.current === urlQ) return;
+    lastUrlQ.current = urlQ;
+    waitingForUrlSearch.current = true;
+    if (search !== urlQ) setSearch(urlQ);
+  }, [urlQ, search]);
+
+  // Push the debounced search text into the URL, except while applying browser navigation.
+  useEffect(() => {
+    if (waitingForUrlSearch.current) {
+      if (search === urlQ && debounced === urlQ) waitingForUrlSearch.current = false;
+      return;
+    }
     if (debounced !== urlQ) update({ q: debounced.trim() });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debounced]);
+  }, [debounced, urlQ]);
 
   const engineers = useFetch(() => (mine ? Promise.resolve({ data: [] }) : userService.engineers()), [mine]);
   const { data, loading, error, reload } = useFetch(() => incidentService.list(query), [params.toString(), mine]);
@@ -152,6 +166,15 @@ export default function IncidentList({ mine = false }) {
                 </option>,
               ]
             )}
+          {!mine && engineers.loading && <p role="status" className="text-xs text-slate-500">Loading assignees…</p>}
+          {!mine && engineers.error && (
+            <p role="alert" className="text-xs text-red-700">
+              Could not load assignees.{' '}
+              <button type="button" className="font-medium underline" onClick={engineers.reload}>
+                Try again
+              </button>
+            </p>
+          )}
           <div className="lg:col-start-5">
             <label htmlFor="f-sort" className="label">
               Sort by

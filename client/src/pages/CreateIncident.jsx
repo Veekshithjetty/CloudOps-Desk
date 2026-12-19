@@ -10,7 +10,7 @@ export default function CreateIncident() {
   const navigate = useNavigate();
   const toast = useToast();
   const { user, isAdmin } = useAuth();
-  const { data } = useFetch(() => userService.engineers(), []);
+  const { data, loading, error, reload } = useFetch(() => userService.engineers(), []);
   // Engineers may only assign to themselves; admins may assign anyone.
   const candidates = (data?.data || []).filter((u) => isAdmin || u._id === user._id);
 
@@ -28,6 +28,9 @@ export default function CreateIncident() {
         <IncidentForm
           showAssignee
           engineers={candidates}
+          engineersLoading={loading}
+          engineersError={error}
+          onRetryEngineers={reload}
           submitLabel="Report incident"
           onSubmit={submit}
           onCancel={() => navigate(-1)}

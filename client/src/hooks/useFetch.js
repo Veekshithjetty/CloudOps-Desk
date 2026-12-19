@@ -3,7 +3,7 @@ import { getErrorMessage } from '../utils/errors';
 
 /**
  * Runs `fn` on mount and whenever `deps` change; exposes { data, loading, error, reload }.
- * Stale responses (from superseded requests) are ignored. Previous data is kept while refetching.
+ * Stale responses are ignored. Previous data is kept only while refetching the same dependency key.
  */
 export default function useFetch(fn, deps = []) {
   const depsKey = JSON.stringify(deps);
@@ -19,11 +19,22 @@ export default function useFetch(fn, deps = []) {
     const id = ++latest.current;
     return fnRef
       .current()
-      .then((data) => id === latest.current && setState({ data, error: '', key: depsKey, refreshing: false }))
+      .then((data) => {
+        if (id === latest.current) setState({ data, error: '', key: depsKey, refreshing: false });
+        return data;
+      })
       .catch(
-        (err) =>
-          id === latest.current &&
-          setState((s) => ({ data: s.data, error: getErrorMessage(err), key: depsKey, refreshing: false }))
+        (err) => {
+          if (id === latest.current) {
+            setState((s) => ({
+              data: s.key === depsKey ? s.data : null,
+              error: getErrorMessage(err),
+              key: depsKey,
+              refreshing: false,
+            }));
+          }
+          return null;
+        }
       );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [depsKey]);
@@ -38,5 +49,5 @@ export default function useFetch(fn, deps = []) {
   }, [fetchData]);
 
   const loading = state.key !== depsKey || state.refreshing;
-  return { data: state.data, error: loading ? '' : state.error, loading, reload };
+  return { data: state.key === depsKey ? state.data : null, error: loading ? '' : state.error, loading, reload };
 }

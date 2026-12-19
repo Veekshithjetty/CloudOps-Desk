@@ -1,6 +1,6 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useNavigate } from 'react-router-dom';
 import IncidentList from './IncidentList';
 import { incidentService, userService } from '../services';
 import { incidentFixture } from '../test/utils';
@@ -17,6 +17,10 @@ const view = (props, route = '/incidents') =>
       <IncidentList {...props} />
     </MemoryRouter>
   );
+function HistoryControls() {
+  const navigate = useNavigate();
+  return <button onClick={() => navigate(-1)}>Browser back</button>;
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -72,4 +76,46 @@ test('shows an error state when loading fails', async () => {
   incidentService.list.mockRejectedValue({ response: { data: { error: { message: 'Server exploded' } } } });
   view();
   expect(await screen.findByRole('alert')).toHaveTextContent('Server exploded');
+});
+
+test('search draft and filters follow browser back navigation without overwriting the URL', async () => {
+  incidentService.list.mockResolvedValue(page([incidentFixture()]));
+  render(
+    <MemoryRouter
+      initialEntries={['/incidents?q=first&severity=Critical', '/incidents?q=second&severity=Low']}
+      initialIndex={1}
+    >
+      <HistoryControls />
+      <IncidentList />
+    </MemoryRouter>
+  );
+  expect(await screen.findByLabelText('Search')).toHaveValue('second');
+  await userEvent.click(screen.getByRole('button', { name: 'Browser back' }));
+
+  await waitFor(() => {
+    expect(screen.getByLabelText('Search')).toHaveValue('first');
+    expect(screen.getByLabelText('Severity')).toHaveValue('Critical');
+    expect(incidentService.list).toHaveBeenLastCalledWith(expect.objectContaining({ q: 'first', severity: 'Critical' }));
+  });
+});
+
+test('shows loading and recoverable errors for engineer options', async () => {
+  let rejectEngineers;
+  userService.engineers
+    .mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectEngineers = reject;
+        })
+    )
+    .mockResolvedValueOnce({ data: [{ _id: 'e1', name: 'Ravi Kumar' }] });
+  incidentService.list.mockResolvedValue(page([]));
+  view();
+  expect(screen.getByText('Loading assignees…')).toBeInTheDocument();
+  await act(async () =>
+    rejectEngineers({ response: { data: { error: { message: 'Engineer service unavailable' } } } })
+  );
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load assignees');
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(userService.engineers).toHaveBeenCalledTimes(2);
 });

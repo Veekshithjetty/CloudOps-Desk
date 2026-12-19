@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { Loader2 } from 'lucide-react';
 
-/** Modal dialog. Closes on Escape / backdrop click; focuses the first control when opened. */
+/** Modal dialog. Traps keyboard focus and restores it to the invoking control when closed. */
 export default function ConfirmDialog({
   open,
   title,
@@ -16,15 +16,46 @@ export default function ConfirmDialog({
 }) {
   const titleId = useId();
   const ref = useRef(null);
+  const previousFocus = useRef(null);
+  const busyRef = useRef(busy);
+  const cancelRef = useRef(onCancel);
+  busyRef.current = busy;
+  cancelRef.current = onCancel;
 
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => e.key === 'Escape' && !busy && onCancel();
+    previousFocus.current = document.activeElement;
+    const onKey = (e) => {
+      if (e.key === 'Escape' && !busyRef.current) {
+        cancelRef.current();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusable = [...(ref.current?.querySelectorAll('button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])') || [])];
+      if (!focusable.length) {
+        e.preventDefault();
+        ref.current?.focus();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (e.shiftKey && (document.activeElement === first || !ref.current?.contains(document.activeElement))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (document.activeElement === last || !ref.current?.contains(document.activeElement))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener('keydown', onKey);
     const el = ref.current?.querySelector('textarea, input, select') || ref.current?.querySelector('button');
     el?.focus();
-    return () => document.removeEventListener('keydown', onKey);
-  }, [open, busy, onCancel]);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      if (previousFocus.current?.isConnected) previousFocus.current.focus();
+      previousFocus.current = null;
+    };
+  }, [open]);
 
   if (!open) return null;
   return (

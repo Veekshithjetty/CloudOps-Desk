@@ -14,3 +14,5 @@ export function getFieldErrors(err) {
 }
 
 export const isNetworkError = (err) => Boolean(err?.request && !err.response);
+export const isConcurrentModification = (err) =>
+  err?.response?.status === 409 && err?.response?.data?.error?.code === 'CONCURRENT_MODIFICATION';
